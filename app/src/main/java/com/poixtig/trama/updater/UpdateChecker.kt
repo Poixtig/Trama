@@ -65,7 +65,9 @@ class UpdateChecker(
         val isNewer = candidate.versionCode > BuildConfig.VERSION_CODE ||
             (candidate.versionCode == 0 && compareSemver(candidate.versionName, BuildConfig.VERSION_NAME) > 0)
 
-        if (isNewer && candidate.downloadUrl.isNotBlank()) {
+        val isTrustedUrl = candidate.downloadUrl.startsWith("https://github.com/Poixtig/Trama/releases/download/") ||
+                candidate.downloadUrl.startsWith("https://objects.githubusercontent.com/")
+            if (isNewer && isTrustedUrl && candidate.downloadUrl.endsWith(".apk")) {
             TramaDiagnostics.info("OTA", "发现新版本 v${candidate.versionName} (${candidate.versionCode})")
             UpdateCheckResult.Available(candidate)
         } else {
