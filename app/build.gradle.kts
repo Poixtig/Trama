@@ -14,8 +14,8 @@ android {
         applicationId = "com.poixtig.trama"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         ndk {
             abiFilters += listOf("armeabi-v7a")
@@ -43,7 +43,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign with debug key by default so CI produces an immediately sideloadable TV APK
             signingConfig = signingConfigs.getByName("debug")
         }
     }

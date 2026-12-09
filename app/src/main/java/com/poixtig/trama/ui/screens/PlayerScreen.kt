@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -42,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,18 +50,20 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Size
 import com.poixtig.trama.di.TramaContainer
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.Episode
+import com.poixtig.trama.player.PlaybackProgress
+import com.poixtig.trama.player.PlaybackUiState
 import com.poixtig.trama.player.PlayerKeyHandler
 import com.poixtig.trama.ui.components.EpisodeGroupedGrid
 import com.poixtig.trama.ui.theme.TramaPalette
+import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
-/**
- * Pure presentation layer for video playback.
- * All ExoPlayer, route-fallback, throttling, and remote key logic live in PlaybackController & PlayerKeyHandler.
- */
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
@@ -71,6 +73,7 @@ fun PlayerScreen(
     initialIndex: Int,
     onExit: () -> Unit
 ) {
+    val context = LocalContext.current
     val controller = remember(drama.id, initialIndex) {
         container.createPlaybackController(drama, episodes, initialIndex)
     }
@@ -97,20 +100,33 @@ fun PlayerScreen(
             .focusable()
             .onPreviewKeyEvent { keyHandler.onKeyEvent(it) }
     ) {
-        // Soft ambient blurred poster backdrop for 9:16 vertical short dramas on 16:9 TVs
+        // Low-RAM (120x213) ambient poster backdrop + cinematic dark vignette (zero GPU blur stall)
         if (settings.ambientBackdrop && drama.cover.isNotBlank()) {
+            val ambientReq = remember(drama.cover) {
+                ImageRequest.Builder(context)
+                    .data(drama.cover)
+                    .size(Size(120, 213))
+                    .build()
+            }
             AsyncImage(
-                model = drama.cover,
+                model = ambientReq,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(42.dp)
-                    .alpha(0.28f)
+                    .alpha(0.24f)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x5509090B), Color(0xE8060608))
+                        )
+                    )
             )
         }
 
-        // Hardware-accelerated Media3 video surface
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -132,10 +148,14 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Loading / buffering spinner
         if (state.isLoading || state.isBuffering) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .tramaLiquidGlassPanel(shape = RoundedCornerShape(20.dp))
+                        .padding(horizontal = 28.dp, vertical = 20.dp)
+                ) {
                     CircularProgressIndicator(color = TramaPalette.PureWhite)
                     if (state.isLoading) {
                         Spacer(modifier = Modifier.height(12.dp))
@@ -149,7 +169,6 @@ fun PlayerScreen(
             }
         }
 
-        // Error overlay with OK-to-retry prompt
         state.errorMessage?.let { msg ->
             if (!state.isLoading) {
                 Box(
@@ -158,7 +177,12 @@ fun PlayerScreen(
                         .background(Color(0xB309090B)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp), elevated = true)
+                            .padding(horizontal = 36.dp, vertical = 26.dp)
+                    ) {
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.titleLarge,
@@ -175,7 +199,6 @@ fun PlayerScreen(
             }
         }
 
-        // 3.0x temporary speed boost badge (long-press RIGHT)
         AnimatedVisibility(
             visible = state.isBoostSpeed,
             enter = fadeIn(),
@@ -186,9 +209,8 @@ fun PlayerScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xCC09090B))
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp), elevated = true)
+                    .padding(horizontal = 20.dp, vertical = 9.dp)
             ) {
                 Text(
                     text = "3.0x 快进中",
@@ -199,104 +221,34 @@ fun PlayerScreen(
             }
         }
 
-        // Minimalist bottom Liquid Glass HUD
+        // Floating Liquid Glass HUD (subscribes to progress flow independently)
         AnimatedVisibility(
             visible = state.showHud && !state.showEpisodeDrawer,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color(0xE009090B))
-                        )
-                    )
-                    .padding(horizontal = 42.dp, vertical = 28.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Column {
-                        Text(
-                            text = state.drama.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = TramaPalette.PureWhite
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val epNum = state.currentEpisode?.number ?: (state.currentIndex + 1)
-                        val infoParts = listOf(
-                            "第 $epNum / ${state.episodes.size} 集",
-                            "${state.speed}x",
-                            state.routeLabel,
-                            if (!state.isPlaying && !state.isLoading) "已暂停" else ""
-                        ).filter { it.isNotBlank() }.joinToString(" · ")
-                        Text(
-                            text = infoParts,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TramaPalette.TextSecondary
-                        )
-                    }
-
-                    Text(
-                        text = "上下切集 · 长按右键 3x · 菜单键选集",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TramaPalette.TextSecondary
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                val fraction = if (state.durationMs > 0L) {
-                    (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    color = TramaPalette.PureWhite,
-                    trackColor = Color(0x40FFFFFF),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = formatTimeMs(state.positionMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TramaPalette.TextPrimary
-                    )
-                    Text(
-                        text = formatTimeMs(state.durationMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TramaPalette.TextSecondary
-                    )
-                }
-            }
+            PlayerHudCapsule(
+                state = state,
+                progressFlow = controller.progress
+            )
         }
 
-        // Slide-in Episode Selector Drawer (MENU key)
         AnimatedVisibility(
             visible = state.showEpisodeDrawer,
             enter = slideInHorizontally { it },
             exit = slideOutHorizontally { it },
-            modifier = Modifier.align(Alignment.CenterEnd)
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(16.dp)
         ) {
             Column(
                 modifier = Modifier
                     .width(420.dp)
                     .fillMaxHeight()
-                    .background(Color(0xEE111115))
+                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(24.dp), elevated = true)
                     .padding(24.dp)
             ) {
                 Text(
@@ -313,6 +265,87 @@ fun PlayerScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerHudCapsule(
+    state: PlaybackUiState,
+    progressFlow: StateFlow<PlaybackProgress>
+) {
+    val progress by progressFlow.collectAsState()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp), elevated = true)
+            .padding(horizontal = 28.dp, vertical = 20.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column {
+                Text(
+                    text = state.drama.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = TramaPalette.PureWhite
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                val epNum = state.currentEpisode?.number ?: (state.currentIndex + 1)
+                val infoParts = listOf(
+                    "第 $epNum / ${state.episodes.size} 集",
+                    "${state.speed}x",
+                    state.routeLabel,
+                    if (!state.isPlaying && !state.isLoading) "已暂停" else ""
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                Text(
+                    text = infoParts,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TramaPalette.TextSecondary
+                )
+            }
+
+            Text(
+                text = "上下切集 · 长按右键 3x · 菜单键选集",
+                style = MaterialTheme.typography.labelMedium,
+                color = TramaPalette.TextSecondary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        val fraction = if (progress.durationMs > 0L) {
+            (progress.positionMs.toFloat() / progress.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+
+        LinearProgressIndicator(
+            progress = { fraction },
+            color = TramaPalette.PureWhite,
+            trackColor = Color(0x3DFFFFFF),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatTimeMs(progress.positionMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = TramaPalette.TextPrimary
+            )
+            Text(
+                text = formatTimeMs(progress.durationMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = TramaPalette.TextSecondary
+            )
         }
     }
 }

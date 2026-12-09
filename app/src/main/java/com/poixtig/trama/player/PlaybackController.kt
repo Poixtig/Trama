@@ -8,6 +8,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.poixtig.trama.diagnostics.TramaDiagnostics
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.Episode
 import com.poixtig.trama.domain.model.PlaybackPlan
@@ -27,6 +28,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
 data class PlaybackUiState(
     val drama: Drama,
     val episodes: List<Episode>,
@@ -34,8 +40,6 @@ data class PlaybackUiState(
     val isLoading: Boolean = true,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
-    val positionMs: Long = 0L,
-    val durationMs: Long = 0L,
     val speed: Float = 1.0f,
     val isBoostSpeed: Boolean = false,
     val routeLabel: String = "",
@@ -48,8 +52,8 @@ data class PlaybackUiState(
 
 /**
  * Decoupled playback state machine.
- * Owns ExoPlayer lifecycle, route fallback, next-episode preloading, D-pad throttling,
- * and watch-progress persistence without knowing anything about Compose UI layout.
+ * High-frequency progress ticks live in a separate StateFlow<PlaybackProgress> so hidden-HUD
+ * playback causes ZERO top-level Compose recomposition on 120Hz TVs.
  */
 class PlaybackController(
     private val context: Context,
@@ -74,6 +78,9 @@ class PlaybackController(
     )
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    private val _progress = MutableStateFlow(PlaybackProgress())
+    val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
+
     private var activePlan: PlaybackPlan? = null
     private var resolveJob: Job? = null
     private var preloadJob: Job? = null
@@ -90,7 +97,9 @@ class PlaybackController(
             val buffering = playbackState == Player.STATE_BUFFERING
             _state.update { it.copy(isBuffering = buffering) }
             if (playbackState == Player.STATE_READY) {
-                _state.update { it.copy(isLoading = false, durationMs = player.duration.coerceAtLeast(0L)) }
+                val dur = player.duration.coerceAtLeast(0L)
+                _progress.update { it.copy(durationMs = dur) }
+                _state.update { it.copy(isLoading = false) }
                 scheduleNextPreload()
             } else if (playbackState == Player.STATE_ENDED) {
                 persistCurrentProgress(forceFinished = true)
@@ -101,6 +110,7 @@ class PlaybackController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            TramaDiagnostics.error("PLAYER", "ExoPlayer 播放异常 (${error.errorCodeName})", error)
             handlePlaybackError(error.message ?: "视频解码或网络异常")
         }
     }
@@ -127,7 +137,7 @@ class PlaybackController(
         if (duration <= 0L) return
         val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
         player.seekTo(target)
-        _state.update { it.copy(positionMs = target) }
+        _progress.update { it.copy(positionMs = target, durationMs = duration) }
         showHudTemporarily(autoHide = true)
     }
 
@@ -198,18 +208,18 @@ class PlaybackController(
 
         val previousSession = activePlan?.session.orEmpty()
         activePlan = null
+        _progress.value = PlaybackProgress()
 
         _state.update {
             it.copy(
                 currentIndex = index,
                 isLoading = true,
                 errorMessage = null,
-                positionMs = 0L,
-                durationMs = 0L,
                 routeLabel = ""
             )
         }
         showHudTemporarily(autoHide = true)
+        TramaDiagnostics.info("PLAYER", "解析剧集「${drama.title}」第 ${episode.number} 集")
 
         resolveJob = scope.launch {
             if (previousSession.isNotEmpty()) {
@@ -219,6 +229,7 @@ class PlaybackController(
                 val plan = repository.resolvePlayback(drama, episode)
                 startPlan(plan, episode, applyResume)
             } catch (err: Exception) {
+                TramaDiagnostics.error("PLAYER", "解析失败: ${err.message}", err)
                 _state.update {
                     it.copy(
                         isLoading = false,
@@ -232,11 +243,13 @@ class PlaybackController(
     @OptIn(UnstableApi::class)
     private fun startPlan(plan: PlaybackPlan, episode: Episode, applyResume: Boolean) {
         if (plan.url.isBlank()) {
+            TramaDiagnostics.warn("PLAYER", "解析返回空播放地址")
             _state.update { it.copy(isLoading = false, errorMessage = "未获取到有效播放地址") }
             return
         }
         activePlan = plan
         val routeText = if (plan.routeCount > 1) "线路 ${plan.routeIndex + 1}/${plan.routeCount}" else ""
+        TramaDiagnostics.info("PLAYER", "起播成功 ($routeText · local=${plan.local})")
         _state.update { it.copy(routeLabel = routeText, errorMessage = null) }
 
         val source = PlayerExoFactory.buildMediaSource(context, plan)
@@ -257,12 +270,14 @@ class PlaybackController(
         val episode = _state.value.currentEpisode
         if (current != null && current.hasAlternative && episode != null) {
             resolveJob?.cancel()
+            TramaDiagnostics.warn("PLAYER", "尝试自动切换备用线路 (当前 ${current.routeIndex + 1}/${current.routeCount})")
             _state.update { it.copy(isLoading = true, errorMessage = "当前线路异常，正在切换备用线路...") }
             resolveJob = scope.launch {
                 try {
                     val nextPlan = repository.fallbackPlayback(current)
                     startPlan(nextPlan, episode, applyResume = false)
                 } catch (err: Exception) {
+                    TramaDiagnostics.error("PLAYER", "备用线路切换失败", err)
                     _state.update {
                         it.copy(
                             isLoading = false,
@@ -292,7 +307,9 @@ class PlaybackController(
                 delay(500L)
                 val pos = player.currentPosition.coerceAtLeast(0L)
                 val dur = player.duration.coerceAtLeast(0L)
-                _state.update { it.copy(positionMs = pos, durationMs = dur) }
+                if (_state.value.showHud) {
+                    _progress.value = PlaybackProgress(pos, dur)
+                }
                 if (++tick % 10 == 0 && pos > 1_000L) {
                     persistCurrentProgress(forceFinished = false)
                 }

@@ -32,18 +32,21 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Size
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.ui.theme.TramaPalette
 import java.io.File
 
 /**
- * 9:16 short-drama poster card with Coil RGB_565 rendering, automatic Go HEIF cover fallback,
- * and smooth 140 ms TV D-pad focus highlight.
+ * 9:16 short-drama poster card with exact TV pixel downsampling (260x380 RGB_565),
+ * Liquid Glass rim highlight, automatic Go HEIF cover fallback, and 140 ms focus transition.
  */
 @Composable
 fun DramaPosterCard(
@@ -53,6 +56,7 @@ fun DramaPosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     var resolvedModel by remember(drama.id, drama.cover) { mutableStateOf<Any>(drama.cover) }
     var attemptedFallback by remember(drama.id) { mutableStateOf(false) }
@@ -71,11 +75,24 @@ fun DramaPosterCard(
         animationSpec = tween(140),
         label = "poster_scale"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (focused) TramaPalette.PureWhite else TramaPalette.HairlineBorder,
+    val rimTop by animateColorAsState(
+        targetValue = if (focused) TramaPalette.PureWhite else Color(0x45FFFFFF),
         animationSpec = tween(140),
-        label = "poster_border"
+        label = "poster_rim_top"
     )
+    val rimBottom by animateColorAsState(
+        targetValue = if (focused) Color(0xCCFFFFFF) else Color(0x16FFFFFF),
+        animationSpec = tween(140),
+        label = "poster_rim_bottom"
+    )
+
+    val imageRequest = remember(resolvedModel) {
+        ImageRequest.Builder(context)
+            .data(resolvedModel)
+            .size(Size(260, 380))
+            .crossfade(140)
+            .build()
+    }
 
     Column(
         modifier = modifier
@@ -84,17 +101,21 @@ fun DramaPosterCard(
             .focusable()
             .clickable(onClick = onClick)
     ) {
-        val cardShape = RoundedCornerShape(14.dp)
+        val cardShape = RoundedCornerShape(16.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.68f)
                 .clip(cardShape)
                 .background(TramaPalette.SurfaceCard)
-                .border(if (focused) 2.5.dp else 1.dp, borderColor, cardShape)
+                .border(
+                    width = if (focused) 2.5.dp else 1.dp,
+                    brush = Brush.verticalGradient(listOf(rimTop, rimBottom)),
+                    shape = cardShape
+                )
         ) {
             AsyncImage(
-                model = resolvedModel,
+                model = imageRequest,
                 contentDescription = drama.title,
                 contentScale = ContentScale.Crop,
                 onError = {
@@ -113,15 +134,18 @@ fun DramaPosterCard(
                 }
             }
 
-            // Bottom subtle legibility gradient
+            // Soft top glass sheen + bottom legibility vignette
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .align(Alignment.BottomCenter)
+                    .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color(0xCC09090B))
+                            colorStops = arrayOf(
+                                0.0f to Color(0x18FFFFFF),
+                                0.25f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                1.0f to Color(0xCC09090B)
+                            )
                         )
                     )
             )
@@ -136,8 +160,9 @@ fun DramaPosterCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xB809090B))
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xB8111116))
+                        .border(0.75.dp, Color(0x38FFFFFF), RoundedCornerShape(9.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(

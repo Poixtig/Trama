@@ -43,6 +43,7 @@ import com.poixtig.trama.domain.repository.LibraryStore
 import com.poixtig.trama.ui.components.EpisodeGroupedGrid
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
+import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 import kotlinx.coroutines.launch
 
 @Composable
@@ -94,11 +95,13 @@ fun DetailScreen(
             .padding(horizontal = 36.dp, vertical = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(32.dp)
     ) {
-        // Left column: Poster + metadata + action buttons
+        // Left column: Liquid Glass Poster + metadata + action buttons
         Column(
             modifier = Modifier
-                .width(300.dp)
+                .width(320.dp)
                 .fillMaxHeight()
+                .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp))
+                .padding(22.dp)
         ) {
             AsyncImage(
                 model = activeDrama.cover,
@@ -193,11 +196,13 @@ fun DetailScreen(
             }
         }
 
-        // Right column: 50-episode grouped selector
+        // Right column: Liquid Glass 50-episode grouped selector
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp))
+                .padding(24.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

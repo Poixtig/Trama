@@ -7,6 +7,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.poixtig.trama.di.TramaContainer
+import com.poixtig.trama.diagnostics.TramaDiagnostics
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.io.File
@@ -14,13 +15,18 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Application bootstrap with strict 192 MB Dalvik heap discipline:
- * - Coil RGB_565 decoding (50% less RAM per poster)
- * - 16 MB in-memory bitmap cache cap
+ * - Installs unified runtime logger + crash reporter at millisecond 0
+ * - Coil RGB_565 decoding (50% less RAM per poster) + 16 MB memory cap
  * - Isolated OkHttp connection pool for covers
  */
 class TramaApplication : Application(), ImageLoaderFactory {
 
     val container: TramaContainer by lazy { TramaContainer(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        TramaDiagnostics.install(this)
+    }
 
     override fun newImageLoader(): ImageLoader {
         val coverClient = OkHttpClient.Builder()
@@ -34,7 +40,7 @@ class TramaApplication : Application(), ImageLoaderFactory {
             .okHttpClient(coverClient)
             .bitmapConfig(Bitmap.Config.RGB_565)
             .allowHardware(true)
-            .crossfade(160)
+            .crossfade(140)
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizeBytes(16 * 1024 * 1024)

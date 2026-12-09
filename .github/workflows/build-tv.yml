@@ -64,10 +64,23 @@ jobs:
           name: Trama-TV-armeabi-v7a
           path: ${{ env.APK_FILE }}
 
-      - name: Publish GitHub Release
+      - name: Publish Stable Release (on v* tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          files: |
+            ${{ env.APK_FILE }}
+            latest.json
+          generate_release_notes: true
+
+      - name: Publish Rolling Beta Release (on main push)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Trama Rolling (${{ env.APP_VERSION }})
+          prerelease: true
+          make_latest: "false"
           files: |
             ${{ env.APK_FILE }}
             latest.json

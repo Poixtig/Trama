@@ -1,11 +1,6 @@
 package com.poixtig.trama.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,14 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.trama.ui.theme.TramaPalette
+import com.poixtig.trama.ui.theme.tramaFocusableGlass
+import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 
 enum class NavTab(val label: String, val icon: ImageVector) {
     HOME("推荐", Icons.Rounded.Home),
@@ -57,10 +52,11 @@ fun SidebarNav(
 ) {
     Column(
         modifier = modifier
-            .width(152.dp)
+            .padding(start = 16.dp, top = 16.dp, bottom = 16.dp)
+            .width(156.dp)
             .fillMaxHeight()
-            .background(TramaPalette.GlassSurface)
-            .padding(vertical = 28.dp, horizontal = 14.dp),
+            .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp))
+            .padding(vertical = 22.dp, horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
@@ -70,10 +66,10 @@ fun SidebarNav(
                 letterSpacing = (-0.5).sp
             ),
             color = TramaPalette.PureWhite,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         NavTab.entries.forEach { tab ->
             SidebarItem(
@@ -92,12 +88,6 @@ private fun SidebarItem(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
-    val bg = when {
-        focused -> TramaPalette.PureWhite
-        selected -> TramaPalette.GlassFocused
-        else -> Color.Transparent
-    }
     val fg = when {
         focused -> TramaPalette.PureBlack
         selected -> TramaPalette.PureWhite
@@ -107,16 +97,14 @@ private fun SidebarItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(bg)
-            .border(
-                width = if (selected && !focused) 1.dp else 0.dp,
-                color = if (selected && !focused) TramaPalette.HairlineBorder else Color.Transparent,
-                shape = shape
+            .tramaFocusableGlass(
+                shape = RoundedCornerShape(14.dp),
+                selected = selected,
+                focusScale = 1.03f,
+                unfocusedBg = Color.Transparent,
+                onFocusChange = { focused = it },
+                onClick = onClick
             )
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -11,11 +11,11 @@ import com.poixtig.trama.domain.model.Episode
 import com.poixtig.trama.domain.repository.DramaRepository
 import com.poixtig.trama.domain.repository.LibraryStore
 import com.poixtig.trama.player.PlaybackController
+import com.poixtig.trama.updater.UpdateChecker
 import java.io.File
 
 /**
  * Lightweight manual dependency container (zero reflection / zero Hilt heap overhead).
- * Enforces strict inversion of control across Gateway -> Repository -> Player -> UI.
  */
 class TramaContainer(private val appContext: Context) {
 
@@ -34,6 +34,10 @@ class TramaContainer(private val appContext: Context) {
 
     val libraryStore: LibraryStore by lazy {
         SharedPrefsLibraryStore(appContext)
+    }
+
+    val updateChecker: UpdateChecker by lazy {
+        UpdateChecker(appContext)
     }
 
     fun readBundledUpstreamConfig(): String? = runCatching {
