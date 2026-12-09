@@ -1,8 +1,6 @@
 {
-  "versionName": "1.0.2",
-  "versionCode": 3,
-  "channel": "stable",
-  "abi": "armeabi-v7a",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.2/Trama-v1.0.2-armeabi-v7a.apk",
-  "releaseNotes": "Trama v1.0.2：按 Apple HIG Liquid Glass 规范重构层级分离（彻底消除玻璃叠玻璃、内容层回归纯色哑光面），提升文本对比度至 WCAG AA 标准，新增「降低透明度」无障碍模式并升级 CI setup-java@v5。"
+  "versionCode": 4,
+  "versionName": "1.0.3",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.3/Trama-v1.0.3-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.3（tvOS 26 规范深度适配）：\n1. 严格移除详情页与诊断页的屏幕内「返回」按钮，100% 回归电视遥控器实体返回键导航；\n2. HDR 护眼柔白校准（#F0F0F5 替代刺眼纯白）并抬升全站最小字号至 12sp（适配 3 米客厅 10-Foot 视距）；\n3. 新增「减弱动态效果（Reduce Motion）」无障碍开关，开启后自动关闭海报焦点缩放动效。"
 }

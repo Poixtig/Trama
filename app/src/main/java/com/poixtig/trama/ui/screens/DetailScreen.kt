@@ -213,22 +213,7 @@ fun DetailScreen(
                     text = "选集 (${episodes.size})",
                     style = MaterialTheme.typography.titleLarge
                 )
-                var backFocused by remember { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .tramaFocusableGlass(
-                            shape = RoundedCornerShape(10.dp),
-                            onFocusChange = { backFocused = it },
-                            onClick = onBack
-                        )
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "返回",
-                        fontSize = 14.sp,
-                        color = if (backFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
-                    )
-                }
+                Text(text = "遥控器返回键退回", fontSize = 12.sp, color = TramaPalette.TextMuted)
             }
 
             Spacer(modifier = Modifier.height(16.dp))

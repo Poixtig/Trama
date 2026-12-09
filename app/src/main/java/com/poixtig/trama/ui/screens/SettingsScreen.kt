@@ -115,6 +115,14 @@ fun SettingsScreen(
         )
 
         SettingActionRow(
+            title = "减弱动态效果（无障碍）",
+            value = if (settings.reduceMotion) "已开启（关闭缩放动效）" else "关闭（标准弹性动效）",
+            onClick = {
+                container.libraryStore.updateSettings { it.copy(reduceMotion = !it.reduceMotion) }
+            }
+        )
+
+        SettingActionRow(
             title = "竖屏短剧柔光氛围背景",
             value = if (settings.ambientBackdrop) "已开启" else "已关闭",
             onClick = {

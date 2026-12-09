@@ -92,22 +92,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     )
                 }
 
-                var backFocused by remember { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .tramaFocusableGlass(
-                            shape = RoundedCornerShape(12.dp),
-                            onFocusChange = { backFocused = it },
-                            onClick = onBack
-                        )
-                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                ) {
-                    Text(
-                        text = "返回",
-                        fontSize = 14.sp,
-                        color = if (backFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
-                    )
-                }
+
             }
         }
 

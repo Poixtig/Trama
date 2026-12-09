@@ -167,7 +167,7 @@ fun DramaPosterCard(
                 ) {
                     Text(
                         text = chip,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = TramaPalette.PureWhite
                     )

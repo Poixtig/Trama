@@ -14,7 +14,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as TramaApplication).container
         setContent {
             val settings by container.libraryStore.settings.collectAsState()
-            TramaTheme(reduceTransparency = settings.reduceTransparency) {
+            TramaTheme(reduceTransparency = settings.reduceTransparency, reduceMotion = settings.reduceMotion) {
                 TramaApp(
                     container = container,
                     onExitApp = { finish() }

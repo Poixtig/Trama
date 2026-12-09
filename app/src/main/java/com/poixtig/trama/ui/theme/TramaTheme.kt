@@ -25,12 +25,13 @@ object TramaPalette {
     val TextSecondary = Color(0xFFC2C2CC)
     val TextMuted = Color(0xFF9E9EA8)
 
-    val PureWhite = Color(0xFFFFFFFF)
+    val PureWhite = Color(0xFFF0F0F5)
     val PureBlack = Color(0xFF0B0B0E)
     val Danger = Color(0xFFEF4444)
 }
 
 val LocalReduceTransparency = staticCompositionLocalOf { false }
+val LocalReduceMotion = staticCompositionLocalOf { false }
 
 private val TramaColorScheme = darkColorScheme(
     primary = TramaPalette.PureWhite,
@@ -87,9 +88,13 @@ private val TramaTypography = Typography(
 @Composable
 fun TramaTheme(
     reduceTransparency: Boolean = false,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    CompositionLocalProvider(LocalReduceTransparency provides reduceTransparency) {
+    CompositionLocalProvider(
+        LocalReduceTransparency provides reduceTransparency,
+        LocalReduceMotion provides reduceMotion
+    ) {
         MaterialTheme(
             colorScheme = TramaColorScheme,
             typography = TramaTypography,
