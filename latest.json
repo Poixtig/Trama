@@ -1,0 +1,7 @@
+{
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "channel": "stable",
+  "abi": "armeabi-v7a",
+  "releaseNotes": "Trama v1.0.0 首发：原生 Kotlin + Compose TV + Media3 硬解 + 红果 Go armeabi-v7a 内核，全模块化低耦合架构。"
+}

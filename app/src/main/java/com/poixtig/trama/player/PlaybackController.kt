@@ -1,0 +1,336 @@
+package com.poixtig.trama.player
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import com.poixtig.trama.domain.model.Drama
+import com.poixtig.trama.domain.model.Episode
+import com.poixtig.trama.domain.model.PlaybackPlan
+import com.poixtig.trama.domain.model.WatchProgress
+import com.poixtig.trama.domain.repository.DramaRepository
+import com.poixtig.trama.domain.repository.LibraryStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class PlaybackUiState(
+    val drama: Drama,
+    val episodes: List<Episode>,
+    val currentIndex: Int = 0,
+    val isLoading: Boolean = true,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val speed: Float = 1.0f,
+    val isBoostSpeed: Boolean = false,
+    val routeLabel: String = "",
+    val errorMessage: String? = null,
+    val showHud: Boolean = true,
+    val showEpisodeDrawer: Boolean = false
+) {
+    val currentEpisode: Episode? get() = episodes.getOrNull(currentIndex)
+}
+
+/**
+ * Decoupled playback state machine.
+ * Owns ExoPlayer lifecycle, route fallback, next-episode preloading, D-pad throttling,
+ * and watch-progress persistence without knowing anything about Compose UI layout.
+ */
+class PlaybackController(
+    private val context: Context,
+    private val drama: Drama,
+    private val episodes: List<Episode>,
+    initialEpisodeIndex: Int,
+    private val repository: DramaRepository,
+    private val libraryStore: LibraryStore
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val player: ExoPlayer = PlayerExoFactory.createPlayer(context)
+
+    private val initialSpeed = libraryStore.settings.value.defaultPlaybackSpeed
+    private val _state = MutableStateFlow(
+        PlaybackUiState(
+            drama = drama,
+            episodes = episodes,
+            currentIndex = initialEpisodeIndex.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)),
+            speed = initialSpeed
+        )
+    )
+    val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private var activePlan: PlaybackPlan? = null
+    private var resolveJob: Job? = null
+    private var preloadJob: Job? = null
+    private var hudAutoHideJob: Job? = null
+    private var lastSwitchElapsedMs = 0L
+    private var savedResumeApplied = false
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _state.update { it.copy(isPlaying = isPlaying) }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val buffering = playbackState == Player.STATE_BUFFERING
+            _state.update { it.copy(isBuffering = buffering) }
+            if (playbackState == Player.STATE_READY) {
+                _state.update { it.copy(isLoading = false, durationMs = player.duration.coerceAtLeast(0L)) }
+                scheduleNextPreload()
+            } else if (playbackState == Player.STATE_ENDED) {
+                persistCurrentProgress(forceFinished = true)
+                if (libraryStore.settings.value.autoPlayNext) {
+                    switchEpisodeDelta(+1, bypassThrottle = true)
+                }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            handlePlaybackError(error.message ?: "视频解码或网络异常")
+        }
+    }
+
+    init {
+        player.addListener(playerListener)
+        player.playbackParameters = PlaybackParameters(initialSpeed)
+        startHeartbeat()
+        loadEpisode(_state.value.currentIndex, applyResume = true)
+    }
+
+    fun togglePlayPause() {
+        if (player.isPlaying) {
+            player.pause()
+            showHudTemporarily(autoHide = false)
+        } else {
+            player.play()
+            showHudTemporarily(autoHide = true)
+        }
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val duration = player.duration.coerceAtLeast(0L)
+        if (duration <= 0L) return
+        val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
+        player.seekTo(target)
+        _state.update { it.copy(positionMs = target) }
+        showHudTemporarily(autoHide = true)
+    }
+
+    fun setBoostSpeed(active: Boolean) {
+        val target = if (active) 3.0f else _state.value.speed
+        player.playbackParameters = PlaybackParameters(target)
+        _state.update { it.copy(isBoostSpeed = active) }
+    }
+
+    fun cycleSpeed() {
+        val presets = listOf(1.0f, 1.25f, 1.5f, 2.0f)
+        val currentIdx = presets.indexOfFirst { kotlin.math.abs(it - _state.value.speed) < 0.05f }
+        val next = presets[(currentIdx + 1) % presets.size]
+        player.playbackParameters = PlaybackParameters(next)
+        libraryStore.updateSettings { it.copy(defaultPlaybackSpeed = next) }
+        _state.update { it.copy(speed = next, isBoostSpeed = false) }
+        showHudTemporarily(autoHide = true)
+    }
+
+    fun switchEpisodeDelta(delta: Int, bypassThrottle: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!bypassThrottle && now - lastSwitchElapsedMs < SWITCH_THROTTLE_MS) return
+        lastSwitchElapsedMs = now
+
+        val target = _state.value.currentIndex + delta
+        if (target !in episodes.indices) return
+        selectEpisode(target)
+    }
+
+    fun selectEpisode(index: Int) {
+        if (index !in episodes.indices) return
+        persistCurrentProgress(forceFinished = false)
+        _state.update { it.copy(showEpisodeDrawer = false) }
+        loadEpisode(index, applyResume = false)
+    }
+
+    fun retryCurrent() {
+        loadEpisode(_state.value.currentIndex, applyResume = false)
+    }
+
+    fun showHudTemporarily(autoHide: Boolean = true) {
+        _state.update { it.copy(showHud = true) }
+        hudAutoHideJob?.cancel()
+        if (autoHide) {
+            hudAutoHideJob = scope.launch {
+                delay(4_500L)
+                if (_state.value.isPlaying && !_state.value.showEpisodeDrawer) {
+                    _state.update { it.copy(showHud = false) }
+                }
+            }
+        }
+    }
+
+    fun hideHud() {
+        hudAutoHideJob?.cancel()
+        _state.update { it.copy(showHud = false) }
+    }
+
+    fun setEpisodeDrawerVisible(visible: Boolean) {
+        _state.update { it.copy(showEpisodeDrawer = visible, showHud = if (visible) false else it.showHud) }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun loadEpisode(index: Int, applyResume: Boolean) {
+        val episode = episodes.getOrNull(index) ?: return
+        resolveJob?.cancel()
+        preloadJob?.cancel()
+
+        val previousSession = activePlan?.session.orEmpty()
+        activePlan = null
+
+        _state.update {
+            it.copy(
+                currentIndex = index,
+                isLoading = true,
+                errorMessage = null,
+                positionMs = 0L,
+                durationMs = 0L,
+                routeLabel = ""
+            )
+        }
+        showHudTemporarily(autoHide = true)
+
+        resolveJob = scope.launch {
+            if (previousSession.isNotEmpty()) {
+                repository.releaseSession(previousSession)
+            }
+            try {
+                val plan = repository.resolvePlayback(drama, episode)
+                startPlan(plan, episode, applyResume)
+            } catch (err: Exception) {
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = err.message ?: "红果解析失败，请稍后重试"
+                    )
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun startPlan(plan: PlaybackPlan, episode: Episode, applyResume: Boolean) {
+        if (plan.url.isBlank()) {
+            _state.update { it.copy(isLoading = false, errorMessage = "未获取到有效播放地址") }
+            return
+        }
+        activePlan = plan
+        val routeText = if (plan.routeCount > 1) "线路 ${plan.routeIndex + 1}/${plan.routeCount}" else ""
+        _state.update { it.copy(routeLabel = routeText, errorMessage = null) }
+
+        val source = PlayerExoFactory.buildMediaSource(context, plan)
+        player.setMediaSource(source)
+        if (applyResume && !savedResumeApplied) {
+            savedResumeApplied = true
+            val saved = libraryStore.getProgress(drama.id)
+            if (saved != null && saved.episodeNumber == episode.number && !saved.isFinished && saved.positionMs > 3_000L) {
+                player.seekTo(saved.positionMs)
+            }
+        }
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun handlePlaybackError(reason: String) {
+        val current = activePlan
+        val episode = _state.value.currentEpisode
+        if (current != null && current.hasAlternative && episode != null) {
+            resolveJob?.cancel()
+            _state.update { it.copy(isLoading = true, errorMessage = "当前线路异常，正在切换备用线路...") }
+            resolveJob = scope.launch {
+                try {
+                    val nextPlan = repository.fallbackPlayback(current)
+                    startPlan(nextPlan, episode, applyResume = false)
+                } catch (err: Exception) {
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: reason
+                        )
+                    }
+                }
+            }
+        } else {
+            _state.update { it.copy(isLoading = false, errorMessage = reason) }
+        }
+    }
+
+    private fun scheduleNextPreload() {
+        val nextEpisode = episodes.getOrNull(_state.value.currentIndex + 1) ?: return
+        preloadJob?.cancel()
+        preloadJob = scope.launch {
+            delay(2_500L)
+            repository.preloadNext(drama, nextEpisode)
+        }
+    }
+
+    private fun startHeartbeat() {
+        scope.launch {
+            var tick = 0
+            while (isActive) {
+                delay(500L)
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                val dur = player.duration.coerceAtLeast(0L)
+                _state.update { it.copy(positionMs = pos, durationMs = dur) }
+                if (++tick % 10 == 0 && pos > 1_000L) {
+                    persistCurrentProgress(forceFinished = false)
+                }
+            }
+        }
+    }
+
+    private fun persistCurrentProgress(forceFinished: Boolean) {
+        val episode = _state.value.currentEpisode ?: return
+        val dur = player.duration.coerceAtLeast(0L)
+        val pos = if (forceFinished && dur > 0L) dur else player.currentPosition.coerceAtLeast(0L)
+        libraryStore.recordProgress(
+            WatchProgress(
+                drama = drama,
+                episodeNumber = episode.number,
+                positionMs = pos,
+                durationMs = dur,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun release() {
+        persistCurrentProgress(forceFinished = false)
+        val session = activePlan?.session.orEmpty()
+        resolveJob?.cancel()
+        preloadJob?.cancel()
+        hudAutoHideJob?.cancel()
+        player.removeListener(playerListener)
+        player.release()
+        CoroutineScope(Dispatchers.IO).launch {
+            repository.cancelPlayback()
+            if (session.isNotEmpty()) repository.releaseSession(session)
+        }
+        scope.cancel()
+    }
+
+    companion object {
+        private const val SWITCH_THROTTLE_MS = 160L
+    }
+}

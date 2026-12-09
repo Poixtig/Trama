@@ -1,0 +1,14 @@
+{
+  "hongguoPlaybackUA": "com.phoenix.read/74332 (Linux; U; Android 15; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)",
+  "hongguoVersionCode": "74332",
+  "hongguoVersionName": "7.4.3.32",
+  "hongguoHosts": [
+    "api5-normal-sinfonlineb.fqnovel.com",
+    "api5-normal-hl.fqnovel.com"
+  ],
+  "hongguoPlaybackModes": [
+    "signed-registered",
+    "unsigned-registered",
+    "signed-synthetic"
+  ]
+}

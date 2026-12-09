@@ -1,0 +1,88 @@
+package com.poixtig.trama.ui.theme
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+
+object TramaPalette {
+    val ObsidianBg = Color(0xFF09090B)
+    val SurfaceCard = Color(0xFF141418)
+    val GlassSurface = Color(0xCC18181D)
+    val GlassFocused = Color(0xFF26262E)
+    val HairlineBorder = Color(0x29FFFFFF)
+    val FocusBorder = Color(0xFFF5F5F7)
+
+    val TextPrimary = Color(0xFFF5F5F7)
+    val TextSecondary = Color(0xFFA1A1AA)
+    val TextMuted = Color(0xFF71717A)
+
+    val PureWhite = Color(0xFFFFFFFF)
+    val PureBlack = Color(0xFF0B0B0E)
+    val Danger = Color(0xFFEF4444)
+}
+
+private val TramaColorScheme = darkColorScheme(
+    primary = TramaPalette.PureWhite,
+    onPrimary = TramaPalette.PureBlack,
+    background = TramaPalette.ObsidianBg,
+    onBackground = TramaPalette.TextPrimary,
+    surface = TramaPalette.SurfaceCard,
+    onSurface = TramaPalette.TextPrimary,
+    surfaceVariant = TramaPalette.GlassSurface,
+    onSurfaceVariant = TramaPalette.TextSecondary,
+    outline = TramaPalette.HairlineBorder,
+    error = TramaPalette.Danger
+)
+
+private val TramaTypography = Typography(
+    headlineLarge = TextStyle(
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = TramaPalette.TextPrimary
+    ),
+    headlineMedium = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = TramaPalette.TextPrimary
+    ),
+    titleLarge = TextStyle(
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        fontWeight = FontWeight.Medium,
+        color = TramaPalette.TextPrimary
+    ),
+    titleMedium = TextStyle(
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Medium,
+        color = TramaPalette.TextPrimary
+    ),
+    bodyMedium = TextStyle(
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.Normal,
+        color = TramaPalette.TextSecondary
+    ),
+    labelMedium = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        color = TramaPalette.TextSecondary
+    )
+)
+
+@Composable
+fun TramaTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = TramaColorScheme,
+        typography = TramaTypography,
+        content = content
+    )
+}

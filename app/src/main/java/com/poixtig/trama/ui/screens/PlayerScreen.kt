@@ -1,0 +1,325 @@
+package com.poixtig.trama.ui.screens
+
+import android.view.ViewGroup
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import com.poixtig.trama.di.TramaContainer
+import com.poixtig.trama.domain.model.Drama
+import com.poixtig.trama.domain.model.Episode
+import com.poixtig.trama.player.PlayerKeyHandler
+import com.poixtig.trama.ui.components.EpisodeGroupedGrid
+import com.poixtig.trama.ui.theme.TramaPalette
+import java.util.Locale
+
+/**
+ * Pure presentation layer for video playback.
+ * All ExoPlayer, route-fallback, throttling, and remote key logic live in PlaybackController & PlayerKeyHandler.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(
+    container: TramaContainer,
+    drama: Drama,
+    episodes: List<Episode>,
+    initialIndex: Int,
+    onExit: () -> Unit
+) {
+    val controller = remember(drama.id, initialIndex) {
+        container.createPlaybackController(drama, episodes, initialIndex)
+    }
+    val keyHandler = remember(controller) { PlayerKeyHandler(controller, onExit) }
+    val state by controller.state.collectAsState()
+    val settings by container.libraryStore.settings.collectAsState()
+    val focusRequester = remember { FocusRequester() }
+
+    DisposableEffect(controller) {
+        onDispose { controller.release() }
+    }
+
+    LaunchedEffect(state.showEpisodeDrawer) {
+        if (!state.showEpisodeDrawer) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { keyHandler.onKeyEvent(it) }
+    ) {
+        // Soft ambient blurred poster backdrop for 9:16 vertical short dramas on 16:9 TVs
+        if (settings.ambientBackdrop && drama.cover.isNotBlank()) {
+            AsyncImage(
+                model = drama.cover,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(42.dp)
+                    .alpha(0.28f)
+            )
+        }
+
+        // Hardware-accelerated Media3 video surface
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    keepScreenOn = true
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    player = controller.player
+                }
+            },
+            update = { view ->
+                if (view.player != controller.player) {
+                    view.player = controller.player
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Loading / buffering spinner
+        if (state.isLoading || state.isBuffering) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = TramaPalette.PureWhite)
+                    if (state.isLoading) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "正在解析第 ${state.currentEpisode?.number ?: (state.currentIndex + 1)} 集...",
+                            color = TramaPalette.TextPrimary,
+                            fontSize = 15.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Error overlay with OK-to-retry prompt
+        state.errorMessage?.let { msg ->
+            if (!state.isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xB309090B)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TramaPalette.PureWhite
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "按 确认键(OK) 重试 · 按 上/下 切换分集 · 按 返回键 退出",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TramaPalette.TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3.0x temporary speed boost badge (long-press RIGHT)
+        AnimatedVisibility(
+            visible = state.isBoostSpeed,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 28.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xCC09090B))
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "3.0x 快进中",
+                    color = TramaPalette.PureWhite,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
+                )
+            }
+        }
+
+        // Minimalist bottom Liquid Glass HUD
+        AnimatedVisibility(
+            visible = state.showHud && !state.showEpisodeDrawer,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color(0xE009090B))
+                        )
+                    )
+                    .padding(horizontal = 42.dp, vertical = 28.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Column {
+                        Text(
+                            text = state.drama.title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TramaPalette.PureWhite
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val epNum = state.currentEpisode?.number ?: (state.currentIndex + 1)
+                        val infoParts = listOf(
+                            "第 $epNum / ${state.episodes.size} 集",
+                            "${state.speed}x",
+                            state.routeLabel,
+                            if (!state.isPlaying && !state.isLoading) "已暂停" else ""
+                        ).filter { it.isNotBlank() }.joinToString(" · ")
+                        Text(
+                            text = infoParts,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TramaPalette.TextSecondary
+                        )
+                    }
+
+                    Text(
+                        text = "上下切集 · 长按右键 3x · 菜单键选集",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TramaPalette.TextSecondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                val fraction = if (state.durationMs > 0L) {
+                    (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    color = TramaPalette.PureWhite,
+                    trackColor = Color(0x40FFFFFF),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = formatTimeMs(state.positionMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TramaPalette.TextPrimary
+                    )
+                    Text(
+                        text = formatTimeMs(state.durationMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TramaPalette.TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Slide-in Episode Selector Drawer (MENU key)
+        AnimatedVisibility(
+            visible = state.showEpisodeDrawer,
+            enter = slideInHorizontally { it },
+            exit = slideOutHorizontally { it },
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(420.dp)
+                    .fillMaxHeight()
+                    .background(Color(0xEE111115))
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "选集 (${state.episodes.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TramaPalette.PureWhite
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                EpisodeGroupedGrid(
+                    episodes = state.episodes,
+                    currentIndex = state.currentIndex,
+                    columns = 5,
+                    onSelectIndex = { controller.selectEpisode(it) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
+}
+
+private fun formatTimeMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d", min, sec)
+}
