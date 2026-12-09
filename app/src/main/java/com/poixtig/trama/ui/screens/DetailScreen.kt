@@ -43,7 +43,7 @@ import com.poixtig.trama.domain.repository.LibraryStore
 import com.poixtig.trama.ui.components.EpisodeGroupedGrid
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
-import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
+import com.poixtig.trama.ui.theme.tramaContentSurface
 import kotlinx.coroutines.launch
 
 @Composable
@@ -100,7 +100,7 @@ fun DetailScreen(
             modifier = Modifier
                 .width(320.dp)
                 .fillMaxHeight()
-                .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp))
+                .tramaContentSurface(shape = RoundedCornerShape(22.dp))
                 .padding(22.dp)
         ) {
             AsyncImage(
@@ -201,7 +201,7 @@ fun DetailScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp))
+                .tramaContentSurface(shape = RoundedCornerShape(22.dp))
                 .padding(24.dp)
         ) {
             Row(

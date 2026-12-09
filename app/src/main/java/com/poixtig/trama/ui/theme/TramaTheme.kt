@@ -4,6 +4,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -12,19 +14,23 @@ import androidx.compose.ui.unit.sp
 object TramaPalette {
     val ObsidianBg = Color(0xFF09090B)
     val SurfaceCard = Color(0xFF141418)
+    val SolidPanel = Color(0xFF16161C)
     val GlassSurface = Color(0xCC18181D)
-    val GlassFocused = Color(0xFF26262E)
+    val GlassFocused = Color(0xFF282832)
     val HairlineBorder = Color(0x29FFFFFF)
     val FocusBorder = Color(0xFFF5F5F7)
 
+    // WCAG AA >= 4.5:1 on both #09090B and #16161C surfaces
     val TextPrimary = Color(0xFFF5F5F7)
-    val TextSecondary = Color(0xFFA1A1AA)
-    val TextMuted = Color(0xFF71717A)
+    val TextSecondary = Color(0xFFC2C2CC)
+    val TextMuted = Color(0xFF9E9EA8)
 
     val PureWhite = Color(0xFFFFFFFF)
     val PureBlack = Color(0xFF0B0B0E)
     val Danger = Color(0xFFEF4444)
 }
+
+val LocalReduceTransparency = staticCompositionLocalOf { false }
 
 private val TramaColorScheme = darkColorScheme(
     primary = TramaPalette.PureWhite,
@@ -33,7 +39,7 @@ private val TramaColorScheme = darkColorScheme(
     onBackground = TramaPalette.TextPrimary,
     surface = TramaPalette.SurfaceCard,
     onSurface = TramaPalette.TextPrimary,
-    surfaceVariant = TramaPalette.GlassSurface,
+    surfaceVariant = TramaPalette.SolidPanel,
     onSurfaceVariant = TramaPalette.TextSecondary,
     outline = TramaPalette.HairlineBorder,
     error = TramaPalette.Danger
@@ -79,10 +85,15 @@ private val TramaTypography = Typography(
 )
 
 @Composable
-fun TramaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = TramaColorScheme,
-        typography = TramaTypography,
-        content = content
-    )
+fun TramaTheme(
+    reduceTransparency: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    CompositionLocalProvider(LocalReduceTransparency provides reduceTransparency) {
+        MaterialTheme(
+            colorScheme = TramaColorScheme,
+            typography = TramaTypography,
+            content = content
+        )
+    }
 }

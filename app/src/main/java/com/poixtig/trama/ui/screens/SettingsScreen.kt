@@ -107,6 +107,14 @@ fun SettingsScreen(
         )
 
         SettingActionRow(
+            title = "降低透明度（无障碍高对比）",
+            value = if (settings.reduceTransparency) "已开启（纯色模式）" else "关闭（液态玻璃）",
+            onClick = {
+                container.libraryStore.updateSettings { it.copy(reduceTransparency = !it.reduceTransparency) }
+            }
+        )
+
+        SettingActionRow(
             title = "竖屏短剧柔光氛围背景",
             value = if (settings.ambientBackdrop) "已开启" else "已关闭",
             onClick = {

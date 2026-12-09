@@ -104,5 +104,6 @@ data class WatchProgress(
 data class AppSettings(
     val defaultPlaybackSpeed: Float = 1.0f,
     val autoPlayNext: Boolean = true,
-    val ambientBackdrop: Boolean = true
+    val ambientBackdrop: Boolean = true,
+    val reduceTransparency: Boolean = false
 )

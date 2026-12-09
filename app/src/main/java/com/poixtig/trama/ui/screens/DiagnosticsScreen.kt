@@ -35,7 +35,6 @@ import com.poixtig.trama.diagnostics.LogLevel
 import com.poixtig.trama.diagnostics.TramaDiagnostics
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
-import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 
 @Composable
 fun DiagnosticsScreen(onBack: () -> Unit) {
@@ -177,12 +176,11 @@ private fun DiagnosticRow(entry: DiagnosticEntry) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .tramaLiquidGlassPanel(shape = RoundedCornerShape(14.dp))
             .tramaFocusableGlass(
                 shape = RoundedCornerShape(14.dp),
                 focusScale = 1.01f,
                 focusedBg = Color(0xFF23232C),
-                unfocusedBg = Color.Transparent,
+                unfocusedBg = TramaPalette.SurfaceCard,
                 onFocusChange = { focused = it },
                 onClick = { if (entry.detail.isNotBlank()) expanded = !expanded }
             )

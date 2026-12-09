@@ -24,44 +24,64 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Apple tvOS 26 Three-Layer Liquid Glass panel surface:
- * 1. Translucent obsidian base
- * 2. Soft 45-degree frosted specular sheen gradient
- * 3. Top-lit / bottom-subtle directional glass rim border
+ * Apple HIG Functional Layer ONLY (Sidebar, Floating HUD, Popover, Modal Dialog, Drawer).
+ * Never apply to content cards/lists. Automatically degrades to an opaque matte surface when
+ * Reduce Transparency is enabled.
  */
 fun Modifier.tramaLiquidGlassPanel(
     shape: Shape = RoundedCornerShape(20.dp),
     borderWidth: Dp = 1.dp,
     elevated: Boolean = false
-): Modifier {
-    val fillBrush = Brush.linearGradient(
-        colors = if (elevated) {
-            listOf(Color(0xD824242C), Color(0xCC14141A), Color(0xD81B1B22))
-        } else {
-            listOf(Color(0xC81C1C23), Color(0xB8111116), Color(0xC416161C))
-        }
-    )
-    val rimBrush = Brush.verticalGradient(
-        colors = listOf(Color(0x52FFFFFF), Color(0x1EFFFFFF), Color(0x14FFFFFF))
-    )
-    return this
-        .clip(shape)
-        .background(fillBrush)
-        .border(borderWidth, rimBrush, shape)
+): Modifier = composed {
+    val reduceTransparency = LocalReduceTransparency.current
+    if (reduceTransparency) {
+        this
+            .clip(shape)
+            .background(if (elevated) Color(0xFF1B1B22) else TramaPalette.SolidPanel)
+            .border(borderWidth, Color(0x38FFFFFF), shape)
+    } else {
+        val fillBrush = Brush.linearGradient(
+            colors = if (elevated) {
+                listOf(Color(0xDE22222B), Color(0xD4121218), Color(0xDE191920))
+            } else {
+                listOf(Color(0xD01A1A21), Color(0xC4101015), Color(0xCC15151B))
+            }
+        )
+        val rimBrush = Brush.verticalGradient(
+            colors = listOf(Color(0x52FFFFFF), Color(0x1EFFFFFF), Color(0x14FFFFFF))
+        )
+        this
+            .clip(shape)
+            .background(fillBrush)
+            .border(borderWidth, rimBrush, shape)
+    }
 }
 
 /**
- * Interactive Liquid Glass TV focusable control with crisp 140 ms focus highlight,
- * directional glass refraction rim, and smooth scale elevation.
+ * Apple HIG Content Layer surface: solid matte obsidian surface with crisp subtle hairline.
+ * Used for detail panels, settings groups, and log items (never translucent Liquid Glass).
+ */
+fun Modifier.tramaContentSurface(
+    shape: Shape = RoundedCornerShape(20.dp),
+    borderWidth: Dp = 1.dp
+): Modifier = this
+    .clip(shape)
+    .background(TramaPalette.SurfaceCard)
+    .border(borderWidth, Color(0x22FFFFFF), shape)
+
+/**
+ * Apple HIG Zero Glass-on-Glass interactive control.
+ * Renders a crisp flat/solid pill inside Liquid Glass containers or on solid content surfaces
+ * without stacking a second translucent glass layer.
  */
 fun Modifier.tramaFocusableGlass(
     shape: Shape = RoundedCornerShape(14.dp),
     selected: Boolean = false,
     focusScale: Float = 1.04f,
     focusedBg: Color = TramaPalette.PureWhite,
-    unfocusedBg: Color = Color(0xB818181F),
-    selectedBg: Color = Color(0xD42A2A34),
-    borderWidth: Dp = 1.25.dp,
+    unfocusedBg: Color = Color(0xFF1A1A21),
+    selectedBg: Color = Color(0xFF2B2B35),
+    borderWidth: Dp = 1.dp,
     onFocusChange: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier = composed {
@@ -80,41 +100,21 @@ fun Modifier.tramaFocusableGlass(
         animationSpec = tween(durationMillis = 140),
         label = "trama_focus_bg"
     )
-    val topRim by animateColorAsState(
+    val borderColor by animateColorAsState(
         targetValue = when {
-            focused -> Color(0xFFFFFFFF)
-            selected -> Color(0x70FFFFFF)
-            else -> Color(0x3DFFFFFF)
+            focused -> TramaPalette.PureWhite
+            selected -> Color(0x55FFFFFF)
+            else -> Color(0x1FFFFFFF)
         },
         animationSpec = tween(durationMillis = 140),
-        label = "trama_focus_rim_top"
+        label = "trama_focus_border"
     )
-    val bottomRim by animateColorAsState(
-        targetValue = when {
-            focused -> Color(0xCCFFFFFF)
-            selected -> Color(0x28FFFFFF)
-            else -> Color(0x14FFFFFF)
-        },
-        animationSpec = tween(durationMillis = 140),
-        label = "trama_focus_rim_bottom"
-    )
-
-    val sheenOverlay = if (focused) {
-        Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFEAECEF)))
-    } else {
-        Brush.linearGradient(listOf(Color(0x1CFFFFFF), Color.Transparent, Color(0x0DFFFFFF)))
-    }
 
     this
         .scale(scale)
         .clip(shape)
         .background(bgColor)
-        .background(sheenOverlay)
-        .border(
-            width = if (focused) 1.75.dp else borderWidth,
-            brush = Brush.verticalGradient(listOf(topRim, bottomRim)),
-            shape = shape
-        )
+        .border(if (focused) 1.5.dp else borderWidth, borderColor, shape)
         .onFocusChanged {
             focused = it.isFocused
             onFocusChange?.invoke(it.isFocused)

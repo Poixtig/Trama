@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.1",
-  "versionCode": 2,
+  "versionName": "1.0.2",
+  "versionCode": 3,
   "channel": "stable",
   "abi": "armeabi-v7a",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.1/Trama-v1.0.1-armeabi-v7a.apk",
-  "releaseNotes": "Trama v1.0.1：全面升级 Apple tvOS 三层柔光玻璃界面；新增合二为一运行日志与崩溃报告系统；新增自动更新检测与一键安装；拆分播放进度流并优化海报降采样，大幅提升 32 位电视流畅度。"
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.2/Trama-v1.0.2-armeabi-v7a.apk",
+  "releaseNotes": "Trama v1.0.2：按 Apple HIG Liquid Glass 规范重构层级分离（彻底消除玻璃叠玻璃、内容层回归纯色哑光面），提升文本对比度至 WCAG AA 标准，新增「降低透明度」无障碍模式并升级 CI setup-java@v5。"
 }
