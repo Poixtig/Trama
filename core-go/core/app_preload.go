@@ -202,6 +202,15 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 		return true
 	}
 	warm(entry, 0)
+	var totalCached int64
+	session.mu.Lock()
+	for _, a := range session.assets {
+		totalCached += int64(len(a.data))
+	}
+	session.mu.Unlock()
+	if totalCached > 0 {
+		return totalCached
+	}
 	return nativePreloadLimit - remaining
 }
 

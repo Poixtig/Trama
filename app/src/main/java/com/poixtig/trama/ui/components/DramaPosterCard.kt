@@ -1,5 +1,6 @@
 package com.poixtig.trama.ui.components
 
+import android.view.KeyEvent as AndroidKeyEvent
 import android.view.SoundEffectConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,7 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,6 +61,7 @@ fun DramaPosterCard(
     badgeText: String? = null,
     onResolveFallbackCover: (suspend (Drama) -> String?)? = null,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -99,9 +104,47 @@ fun DramaPosterCard(
             .build()
     }
 
+    var longPressTriggered by remember(drama.id) { mutableStateOf(false) }
+
     Column(
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (onLongClick != null) {
+                    Modifier.onPreviewKeyEvent { event ->
+                        val native = event.nativeKeyEvent
+                        val isSelect = native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
+                            native.keyCode == AndroidKeyEvent.KEYCODE_ENTER
+                        if (!isSelect) return@onPreviewKeyEvent false
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (native.repeatCount >= 4 && !longPressTriggered) {
+                                    longPressTriggered = true
+                                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                                    onLongClick()
+                                    true
+                                } else {
+                                    longPressTriggered
+                                }
+                            }
+                            KeyEventType.KeyUp -> {
+                                if (longPressTriggered) {
+                                    longPressTriggered = false
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .onFocusChanged { state ->
                 val nowFocused = state.isFocused || state.hasFocus
                 if (focused != nowFocused) {

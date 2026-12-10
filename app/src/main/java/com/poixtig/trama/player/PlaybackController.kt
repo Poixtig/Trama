@@ -44,7 +44,7 @@ data class PlaybackUiState(
     val isBoostSpeed: Boolean = false,
     val routeLabel: String = "",
     val errorMessage: String? = null,
-    val showHud: Boolean = true,
+    val showHud: Boolean = false,
     val showEpisodeDrawer: Boolean = false,
     val preloadedNext: Boolean = false
 ) {
@@ -137,7 +137,7 @@ class PlaybackController(
             showHudTemporarily(autoHide = false)
         } else {
             player.play()
-            showHudTemporarily(autoHide = true)
+            hideHud()
         }
     }
 
@@ -211,7 +211,13 @@ class PlaybackController(
     }
 
     fun setEpisodeDrawerVisible(visible: Boolean) {
-        _state.update { it.copy(showEpisodeDrawer = visible, showHud = if (visible) false else it.showHud) }
+        hudAutoHideJob?.cancel()
+        _state.update {
+            it.copy(
+                showEpisodeDrawer = visible,
+                showHud = if (visible) true else !it.isPlaying
+            )
+        }
     }
 
     @OptIn(UnstableApi::class)
@@ -229,16 +235,17 @@ class PlaybackController(
         preloadedIndex = -1
         preloadedPlan = null
 
+        hudAutoHideJob?.cancel()
         _state.update {
             it.copy(
                 currentIndex = index,
                 isLoading = cachedPlan == null,
                 errorMessage = null,
                 routeLabel = "",
+                showHud = false,
                 preloadedNext = false
             )
         }
-        showHudTemporarily(autoHide = true)
 
         if (previousSession.isNotEmpty() || stalePreloadSession.isNotEmpty()) {
             scope.launch(Dispatchers.IO) {
@@ -327,7 +334,7 @@ class PlaybackController(
         if (preloadedIndex == nextIndex && preloadedPlan != null) return
         preloadJob?.cancel()
         preloadJob = scope.launch {
-            delay(1_000L)
+            delay(600L)
             val plan = repository.preloadNext(drama, nextEpisode)
             if (plan != null && plan.url.isNotBlank()) {
                 val stale = preloadedPlan?.session.orEmpty()

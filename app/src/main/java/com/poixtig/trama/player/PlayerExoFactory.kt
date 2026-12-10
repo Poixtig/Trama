@@ -32,8 +32,8 @@ object PlayerExoFactory {
     private const val TARGET_BUFFER_BYTES = 12 * 1024 * 1024 // 12 MB strict cap for 192 MB TV heap
     private const val MIN_BUFFER_MS = 4_000
     private const val MAX_BUFFER_MS = 18_000
-    private const val PLAYBACK_BUFFER_MS = 650
-    private const val REBUFFER_MS = 1_200
+    private const val PLAYBACK_BUFFER_MS = 400
+    private const val REBUFFER_MS = 900
 
     @OptIn(UnstableApi::class)
     fun createPlayer(context: Context): ExoPlayer {

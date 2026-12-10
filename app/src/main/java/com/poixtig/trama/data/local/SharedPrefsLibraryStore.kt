@@ -55,6 +55,12 @@ class SharedPrefsLibraryStore(
     override fun getProgress(dramaId: String): WatchProgress? =
         _history.value.firstOrNull { it.drama.id == dramaId }
 
+    override fun removeHistory(dramaId: String) {
+        val updated = _history.value.filterNot { it.drama.id == dramaId }
+        _history.value = updated
+        prefs.edit().putString(KEY_HISTORY, json.encodeToString(updated)).apply()
+    }
+
     override fun clearHistory() {
         _history.value = emptyList()
         prefs.edit().remove(KEY_HISTORY).apply()

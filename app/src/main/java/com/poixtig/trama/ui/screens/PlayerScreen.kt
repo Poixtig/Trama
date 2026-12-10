@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -271,16 +272,21 @@ fun PlayerScreen(
             }
         }
 
-        // Floating Liquid Glass HUD (subscribes to progress flow independently)
+        // Floating Liquid Glass HUD (shown only on user pause, seek, or MENU; slides aside when episode drawer opens)
+        val hudEndPadding by animateDpAsState(
+            targetValue = if (state.showEpisodeDrawer) 476.dp else 36.dp,
+            animationSpec = tween(200, easing = FastOutSlowInEasing),
+            label = "hud_end_padding"
+        )
         AnimatedVisibility(
-            visible = state.showHud && !state.showEpisodeDrawer,
+            visible = state.showHud,
             enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
                 slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
             exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
                 slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 },
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 36.dp, vertical = 24.dp)
+                .align(Alignment.BottomStart)
+                .padding(start = 36.dp, end = hudEndPadding, top = 24.dp, bottom = 24.dp)
         ) {
             PlayerHudCapsule(
                 state = state,

@@ -18,6 +18,7 @@ interface LibraryStore {
     fun toggleFavorite(drama: Drama)
     fun recordProgress(progress: WatchProgress)
     fun getProgress(dramaId: String): WatchProgress?
+    fun removeHistory(dramaId: String)
     fun clearHistory()
     fun updateSettings(transform: (AppSettings) -> AppSettings)
 }
