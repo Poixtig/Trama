@@ -202,7 +202,12 @@ class HongguoDramaRepository(
 
     override suspend fun detail(drama: Drama, forceRefresh: Boolean): DramaDetail {
         if (!forceRefresh) {
-            detailCache.getFresh(drama.id)?.let { return parseDramaDetail(it) }
+            detailCache.getFresh(drama.id)?.let { cached ->
+                val parsed = parseDramaDetail(cached)
+                if (parsed.episodes.size > 3 || drama.episodes <= 3) {
+                    return parsed
+                }
+            }
         }
         return try {
             val raw = gateway.call(
@@ -375,10 +380,11 @@ class HongguoDramaRepository(
             .mapNotNull { it.jsonPrimitive.intOrNull }
             .distinct()
             .sortedDescending()
+        val locallyDecrypted = obj["decrypted"]?.jsonPrimitive?.booleanOrNull == true
         return PlaybackPlan(
             url = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             headers = headers,
-            decryptionKey = obj["decryptionKey"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            decryptionKey = if (locallyDecrypted) "" else obj["decryptionKey"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             quality = obj["quality"]?.jsonPrimitive?.intOrNull ?: 0,
             qualities = qualities,
             session = obj["session"]?.jsonPrimitive?.contentOrNull.orEmpty(),

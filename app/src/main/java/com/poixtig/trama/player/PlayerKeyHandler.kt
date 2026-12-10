@@ -1,5 +1,6 @@
 package com.poixtig.trama.player
 
+import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -15,6 +16,7 @@ class PlayerKeyHandler(
     private val onExitPlayer: () -> Unit
 ) {
     private var rightLongPressTriggered = false
+    private var lastLeftSeekMs = 0L
 
     fun onKeyEvent(event: KeyEvent): Boolean {
         val native = event.nativeKeyEvent
@@ -53,7 +55,11 @@ class PlayerKeyHandler(
                 }
 
                 AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
-                    controller.seekBy(-10_000L)
+                    val now = SystemClock.elapsedRealtime()
+                    if (native.repeatCount == 0 || now - lastLeftSeekMs >= 260L) {
+                        lastLeftSeekMs = now
+                        controller.seekBy(-10_000L)
+                    }
                     true
                 }
 

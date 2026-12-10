@@ -30,9 +30,11 @@ type nativeStreamAsset struct {
 type nativeStreamSession struct {
 	credentials *providerMediaCredentials
 	mu          sync.Mutex
+	cencMu      sync.Mutex
 	assets      map[string]nativeStreamAsset
 	referer     string
 	key         []byte
+	cencKey     []byte
 	ctx         context.Context
 	cancel      context.CancelFunc
 	lastUsed    time.Time
@@ -73,7 +75,7 @@ func (stream *nativeStreamServer) nativeOpen(media providerMedia) (string, strin
 	}
 	token := hex.EncodeToString(tokenBytes)
 	ctx, cancel := context.WithCancel(providerMediaContext(context.Background(), media.credentials))
-	session := &nativeStreamSession{assets: map[string]nativeStreamAsset{}, referer: media.Referer, key: media.HLSKey, ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.credentials}
+	session := &nativeStreamSession{assets: map[string]nativeStreamAsset{}, referer: media.Referer, key: media.HLSKey, cencKey: append([]byte(nil), media.CENCKey...), ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.credentials}
 	stream.mu.Lock()
 	for id, old := range stream.sessions {
 		if time.Since(old.lastUsed) > 10*time.Minute {
@@ -265,6 +267,64 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			}
 			http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(asset.data))
 		}
+		return
+	}
+	if len(session.cencKey) == 16 && !strings.Contains(asset.contentType, "mpegurl") {
+		session.cencMu.Lock()
+		session.mu.Lock()
+		latest, ok := session.assets[parts[1]]
+		session.mu.Unlock()
+		if ok && len(latest.data) > 0 {
+			asset = latest
+			session.cencMu.Unlock()
+			writer.Header().Set("Content-Type", asset.contentType)
+			http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(asset.data))
+			return
+		}
+		fullReq, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, asset.address, nil)
+		if reqErr != nil {
+			session.cencMu.Unlock()
+			http.Error(writer, "媒体地址无效", http.StatusBadGateway)
+			return
+		}
+		fullReq.Header.Set("User-Agent", userAgent)
+		fullReq.Header.Set("Referer", session.referer)
+		fullResp, respErr := stream.nativeRequest(fullReq)
+		if respErr != nil {
+			session.cencMu.Unlock()
+			http.Error(writer, "读取媒体失败，请重试", http.StatusBadGateway)
+			return
+		}
+		if fullResp.StatusCode != http.StatusOK && fullResp.StatusCode != http.StatusPartialContent {
+			preview, _ := io.ReadAll(io.LimitReader(fullResp.Body, 64<<10))
+			fullResp.Body.Close()
+			streamErr := stream.downloader.catalogResponseError(fullReq, fullResp, preview)
+			session.cencMu.Unlock()
+			http.Error(writer, streamErr.Error(), fullResp.StatusCode)
+			return
+		}
+		rawBytes, readErr := io.ReadAll(io.LimitReader(fullResp.Body, 256<<20))
+		fullResp.Body.Close()
+		if readErr != nil || len(rawBytes) == 0 {
+			session.cencMu.Unlock()
+			http.Error(writer, "读取加密媒体失败", http.StatusBadGateway)
+			return
+		}
+		decryptedBytes, decErr := decryptCENCMp4(rawBytes, session.cencKey)
+		if decErr != nil {
+			session.cencMu.Unlock()
+			http.Error(writer, "媒体解密失败", http.StatusBadGateway)
+			return
+		}
+		asset.data = decryptedBytes
+		asset.total = int64(len(decryptedBytes))
+		asset.contentType = "video/mp4"
+		session.mu.Lock()
+		session.assets[parts[1]] = asset
+		session.mu.Unlock()
+		session.cencMu.Unlock()
+		writer.Header().Set("Content-Type", asset.contentType)
+		http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(asset.data))
 		return
 	}
 	upstream, err := http.NewRequestWithContext(ctx, request.Method, asset.address, nil)

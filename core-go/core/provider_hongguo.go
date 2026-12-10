@@ -134,6 +134,9 @@ func (d *Downloader) fetchHongguoChapters(ctx context.Context, sourceID string) 
 		return "", nil, fmt.Errorf("empty hongguo sourceID")
 	}
 	entry, appErr := d.hongguoAppDetail(ctx, sourceID)
+	if appErr != nil && ctx.Err() == nil {
+		entry, appErr = d.hongguoAppDetail(ctx, sourceID)
+	}
 	if appErr == nil {
 		return entry.Drama.DisplayTitle(), append([]Chapter(nil), entry.Chapters...), nil
 	}
@@ -195,6 +198,17 @@ func (d *Downloader) resolveHongguoMedia(ctx context.Context, task Task) (provid
 		return providerMedia{}, fmt.Errorf("红果章节缺少剧 ID，请刷新剧库后重新加入队列")
 	}
 	videoID := strings.TrimPrefix(task.Chapter.VideoURL, "hongguo-cenc://")
+	if !hongguoNumericID.MatchString(videoID) && hongguoNumericID.MatchString(seriesID) {
+		if _, chapters, err := d.fetchHongguoChapters(ctx, seriesID); err == nil {
+			for idx, ch := range chapters {
+				if (task.Chapter.ID != "" && ch.ID == task.Chapter.ID) ||
+					(task.Index > 0 && (ch.EpisodeString(idx+1) == strconv.Itoa(task.Index) || idx+1 == task.Index)) {
+					videoID = strings.TrimPrefix(ch.VideoURL, "hongguo-cenc://")
+					break
+				}
+			}
+		}
+	}
 	if !hongguoNumericID.MatchString(videoID) || !hongguoNumericID.MatchString(seriesID) {
 		return providerMedia{}, fmt.Errorf("红果章节 ID 无效，请重新获取章节")
 	}

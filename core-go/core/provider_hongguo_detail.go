@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,10 +85,6 @@ func (downloader *Downloader) hongguoAppDetail(ctx context.Context, seriesID str
 
 // hongguoAppDetail551 使用与 video_tab 一致的真实 551 Argus + Ladon 签名请求剧集详情。
 func (downloader *Downloader) hongguoAppDetail551(ctx context.Context, seriesID string) (map[string]any, error) {
-	identity, err := downloader.hongguoFreshPlaybackIdentity(ctx)
-	if err != nil {
-		return nil, err
-	}
 	hosts := []string{
 		"api5-normal-sinfonlineb.fqnovel.com",
 		"api5-normal-hl.fqnovel.com",
@@ -96,9 +93,15 @@ func (downloader *Downloader) hongguoAppDetail551(ctx context.Context, seriesID 
 	if err != nil {
 		return nil, err
 	}
+	stub := strings.ToUpper(fmt.Sprintf("%X", md5.Sum(body)))
 
 	var lastErr error
 	for _, host := range hosts {
+		identity, idErr := downloader.hongguoFreshPlaybackIdentity(ctx)
+		if idErr != nil {
+			lastErr = idErr
+			continue
+		}
 		khronos := time.Now().Unix()
 		ticket := time.Now().UnixMilli()
 
@@ -147,6 +150,7 @@ func (downloader *Downloader) hongguoAppDetail551(ctx context.Context, seriesID 
 		for key, value := range signature {
 			request.Header.Set(key, value)
 		}
+		request.Header.Set("x-ss-stub", stub)
 		request.Header.Set("x-tt-dt", "")
 		request.Header.Set("x-tt-store-region", "cn")
 		request.Header.Set("x-tt-store-region-src", "did")
@@ -205,16 +209,27 @@ func parseHongguoAppDetail(result map[string]any, seriesID string) (hongguoDetai
 	entry := hongguoDetailEntry{Drama: hongguoDramaFromAny(detail, "短剧")}
 	seen := map[string]bool{}
 	episodes := map[int]bool{}
-	rows := anyList(detail["video_list"])
+	var rows []any
+	for _, key := range []string{"video_list", "item_list", "episode_list", "episodes", "chapter_list"} {
+		if rows = anyList(detail[key]); len(rows) > 0 {
+			break
+		}
+	}
 	if len(rows) == 0 {
-		rows = anyList(detail["item_list"])
+		if seriesInfo := nestedMap(result, "data", "series_info"); len(seriesInfo) > 0 {
+			for _, key := range []string{"video_list", "item_list", "episode_list"} {
+				if rows = anyList(seriesInfo[key]); len(rows) > 0 {
+					break
+				}
+			}
+		}
 	}
 	for i, row := range rows {
 		video, _ := row.(map[string]any)
 		if len(video) == 0 {
 			continue
 		}
-		videoID := mapString(video, "vid", "video_id", "item_id")
+		videoID := mapString(video, "vid", "video_id", "item_id", "episode_id")
 		if !hongguoNumericID.MatchString(videoID) {
 			continue
 		}

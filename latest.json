@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "1.0.8",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.8/Trama-v1.0.8-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.8/Trama-v1.0.8-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.8（多国内镜像并发竞速 OTA 升级）：\n1. 新增 13 个国内 GitHub 加速镜像节点 + jsDelivr CDN 并发竞速拉取更新清单，彻底解决国内直连超时问题；\n2. APK 下载新增 Range 并发探针测速，自动优选最快节点流式下载，中途断流自动无感切换次优节点，并保留官方域名白名单与 PK 安装包完整性校验。"
+  "versionCode": 10,
+  "versionName": "1.0.9",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.9/Trama-v1.0.9-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.9/Trama-v1.0.9-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.9（核心播控与剧集修复）：\n1. 新增 Go 本地 ISO BMFF CENC (AES-128-CTR) 实时解密流服务，彻底修复全线路 Invalid NAL length / ClearKey 播放失败；\n2. 修复红果详情接口与网页试看 3 集截断及无效章节 ID 报错，支持自动刷新失效章节缓存并保留完整总集数；\n3. 优化播放器长按左键节流退回，并锁定侧边栏左边缘与上下边界焦点，防止长按左键失控飞焦。"
 }

@@ -123,6 +123,7 @@ type nativePlan struct {
 	ExpiresAt       int64             `json:"expiresAt,omitempty"`
 	PrefetchedBytes int64             `json:"prefetchedBytes,omitempty"`
 	Local           bool              `json:"local"`
+	Decrypted       bool              `json:"decrypted,omitempty"`
 	URL             string            `json:"url"`
 	Headers         map[string]string `json:"headers"`
 	Key             string            `json:"decryptionKey,omitempty"`
@@ -681,7 +682,10 @@ func (engine *nativeEngine) nativeDetail(ctx context.Context, drama nativeDrama)
 			}
 		}
 	}
-	drama.Source, drama.SourceID, drama.Episodes = source, sourceID, len(chapters)
+	drama.Source, drama.SourceID = source, sourceID
+	if len(chapters) > drama.Episodes || drama.Episodes <= 0 {
+		drama.Episodes = len(chapters)
+	}
 	if source == sourceHuangju {
 		drama.Episodes = max(drama.Episodes, nativeNormalize(raw).Episodes)
 	}

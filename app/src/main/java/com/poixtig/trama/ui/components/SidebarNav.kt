@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -49,6 +50,7 @@ enum class NavTab(val label: String, val icon: ImageVector) {
     SETTINGS("设置", Icons.Rounded.Settings)
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SidebarNav(
     activeTab: NavTab,
@@ -78,14 +80,19 @@ fun SidebarNav(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        NavTab.entries.forEach { tab ->
+        NavTab.entries.forEachIndexed { idx, tab ->
             val isSelected = tab == activeTab
             SidebarItem(
                 tab = tab,
                 selected = isSelected,
                 modifier = Modifier
                     .then(if (isSelected) Modifier.focusRequester(sidebarFocusRequester) else Modifier)
-                    .focusProperties { right = contentFocusRequester },
+                    .focusProperties {
+                        left = FocusRequester.Cancel
+                        right = contentFocusRequester
+                        if (idx == 0) up = FocusRequester.Cancel
+                        if (idx == NavTab.entries.lastIndex) down = FocusRequester.Cancel
+                    },
                 onClick = {
                     if (tab == activeTab) {
                         runCatching { contentFocusRequester.requestFocus() }
