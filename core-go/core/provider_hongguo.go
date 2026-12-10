@@ -163,14 +163,14 @@ func (d *Downloader) fetchHongguoWebChapters(ctx context.Context, sourceID strin
 	chapters := make([]Chapter, 0, len(vids))
 	for i, v := range vids {
 		vid := strings.TrimSpace(fmt.Sprint(v))
-		if vid == "" || vid == "<nil>" {
+		if !hongguoNumericID.MatchString(vid) {
 			continue
 		}
 		idx := i + 1
 		chapters = append(chapters, Chapter{ID: providerChapterID(sourceHongguo, sourceID, vid), Source: sourceHongguo, Title: fmt.Sprintf("第%d集", idx), VideoURL: "hongguo-cenc://" + vid, CurrentEpisode: rawEpisode(idx)})
 	}
 	if len(chapters) == 0 {
-		return title, nil, errors.New("红果详情没有返回剧集 ID")
+		return title, nil, errors.New("红果网页详情仅返回试看占位 ID，未获取到可播放数字剧集 ID")
 	}
 	return title, chapters, nil
 }

@@ -22,6 +22,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,7 +41,8 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     container: TramaContainer,
     onOpenDiagnostics: () -> Unit,
-    onUpdateAvailable: (UpdateInfo) -> Unit
+    onUpdateAvailable: (UpdateInfo) -> Unit,
+    firstFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     val settings by container.libraryStore.settings.collectAsState()
@@ -62,6 +65,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "检查自动更新",
+            modifier = if (firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier,
             value = if (checkingUpdate) "检测中..." else "当前 v${BuildConfig.VERSION_NAME}",
             onClick = {
                 if (checkingUpdate) return@SettingActionRow
@@ -184,11 +188,12 @@ fun SettingsScreen(
 private fun SettingActionRow(
     title: String,
     value: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tramaFocusableGlass(
                 shape = RoundedCornerShape(16.dp),

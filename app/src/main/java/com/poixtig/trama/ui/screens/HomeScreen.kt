@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,7 +53,8 @@ private val HOME_GENRES = listOf(
 fun HomeScreen(
     repository: DramaRepository,
     coreReady: Boolean,
-    onOpenDrama: (Drama) -> Unit
+    onOpenDrama: (Drama) -> Unit,
+    firstFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
@@ -122,10 +125,11 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(HOME_GENRES) { (genreKey, label) ->
+                itemsIndexed(HOME_GENRES) { idx, (genreKey, label) ->
                     var focused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
+                            .then(if (idx == 0 && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
                             .tramaFocusableGlass(
                                 shape = RoundedCornerShape(20.dp),
                                 selected = activeGenre == genreKey,

@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -66,7 +68,8 @@ private val DEFAULT_BOARDS = listOf(
 fun RankingScreen(
     repository: DramaRepository,
     coreReady: Boolean,
-    onOpenDrama: (Drama) -> Unit
+    onOpenDrama: (Drama) -> Unit,
+    firstFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
@@ -188,11 +191,12 @@ fun RankingScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            items(boards, key = { it.id }) { board ->
+            itemsIndexed(boards, key = { _, b -> b.id }) { idx, board ->
                 val selected = board.id == activeBoardId
                 var focused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
+                        .then(if (idx == 0 && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
                         .tramaFocusableGlass(
                             shape = RoundedCornerShape(999.dp),
                             selected = selected,

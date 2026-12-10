@@ -28,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +53,8 @@ enum class NavTab(val label: String, val icon: ImageVector) {
 fun SidebarNav(
     activeTab: NavTab,
     onSelectTab: (NavTab) -> Unit,
+    sidebarFocusRequester: FocusRequester,
+    contentFocusRequester: FocusRequester,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -74,10 +79,20 @@ fun SidebarNav(
         Spacer(modifier = Modifier.height(6.dp))
 
         NavTab.entries.forEach { tab ->
+            val isSelected = tab == activeTab
             SidebarItem(
                 tab = tab,
-                selected = tab == activeTab,
-                onClick = { onSelectTab(tab) }
+                selected = isSelected,
+                modifier = Modifier
+                    .then(if (isSelected) Modifier.focusRequester(sidebarFocusRequester) else Modifier)
+                    .focusProperties { right = contentFocusRequester },
+                onClick = {
+                    if (tab == activeTab) {
+                        runCatching { contentFocusRequester.requestFocus() }
+                    } else {
+                        onSelectTab(tab)
+                    }
+                }
             )
         }
     }
@@ -87,6 +102,7 @@ fun SidebarNav(
 private fun SidebarItem(
     tab: NavTab,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -97,7 +113,7 @@ private fun SidebarItem(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tramaFocusableGlass(
                 shape = RoundedCornerShape(14.dp),

@@ -1,5 +1,6 @@
 package com.poixtig.trama.ui.components
 
+import android.view.SoundEffectConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,7 +48,8 @@ import java.io.File
 
 /**
  * 9:16 short-drama poster card with exact TV pixel downsampling (260x380 RGB_565),
- * crisp rim highlight, automatic Go HEIF cover fallback, and single-node D-Pad focus.
+ * crisp rim highlight, automatic Go HEIF cover fallback, single-node D-Pad focus,
+ * and native TV sound feedback.
  */
 @Composable
 fun DramaPosterCard(
@@ -57,6 +60,7 @@ fun DramaPosterCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val reduceMotion = LocalReduceMotion.current
     var focused by remember { mutableStateOf(false) }
     var resolvedModel by remember(drama.id, drama.cover) { mutableStateOf<Any>(drama.cover) }
@@ -98,8 +102,19 @@ fun DramaPosterCard(
     Column(
         modifier = modifier
             .scale(scale)
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick)
+            .onFocusChanged { state ->
+                val nowFocused = state.isFocused || state.hasFocus
+                if (focused != nowFocused) {
+                    focused = nowFocused
+                    if (nowFocused) {
+                        view.playSoundEffect(SoundEffectConstants.NAVIGATION_RIGHT)
+                    }
+                }
+            }
+            .clickable(onClick = {
+                view.playSoundEffect(SoundEffectConstants.CLICK)
+                onClick()
+            })
     ) {
         val cardShape = RoundedCornerShape(16.dp)
         Box(

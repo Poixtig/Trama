@@ -34,6 +34,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +53,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SearchScreen(
     repository: DramaRepository,
-    onOpenDrama: (Drama) -> Unit
+    onOpenDrama: (Drama) -> Unit,
+    firstFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
@@ -126,7 +129,9 @@ fun SearchScreen(
                     cursorBrush = SolidColor(TramaPalette.PureWhite),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { executeSearch(query) }),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
                 )
             }
 

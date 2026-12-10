@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +39,8 @@ import com.poixtig.trama.ui.theme.tramaFocusableGlass
 fun LibraryScreen(
     repository: DramaRepository,
     libraryStore: LibraryStore,
-    onOpenDrama: (Drama) -> Unit
+    onOpenDrama: (Drama) -> Unit,
+    firstFocusRequester: FocusRequester? = null
 ) {
     val favorites by libraryStore.favorites.collectAsState()
     val history by libraryStore.history.collectAsState()
@@ -56,6 +59,7 @@ fun LibraryScreen(
                 var focused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
+                        .then(if (idx == 0 && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
                         .tramaFocusableGlass(
                             shape = RoundedCornerShape(20.dp),
                             selected = activeTab == idx,

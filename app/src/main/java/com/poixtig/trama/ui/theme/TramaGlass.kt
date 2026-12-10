@@ -1,5 +1,6 @@
 package com.poixtig.trama.ui.theme
 
+import android.view.SoundEffectConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -19,6 +20,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -70,8 +72,7 @@ fun Modifier.tramaContentSurface(
 
 /**
  * Apple HIG Zero Glass-on-Glass interactive control.
- * Uses a single focus target via clickable() (no duplicate focusable() node) to prevent
- * double-step D-Pad focus traps and missed highlight states on Android TV.
+ * Single focus target via clickable() + native Android TV focus/click sound feedback.
  */
 fun Modifier.tramaFocusableGlass(
     shape: Shape = RoundedCornerShape(14.dp),
@@ -85,6 +86,7 @@ fun Modifier.tramaFocusableGlass(
     onClick: () -> Unit
 ): Modifier = composed {
     val reduceMotion = LocalReduceMotion.current
+    val view = LocalView.current
     var focused by remember { mutableStateOf(false) }
     val targetScale = if (focused && !reduceMotion) focusScale else 1.0f
     val scale by animateFloatAsState(
@@ -120,8 +122,14 @@ fun Modifier.tramaFocusableGlass(
             val nowFocused = state.isFocused || state.hasFocus
             if (focused != nowFocused) {
                 focused = nowFocused
+                if (nowFocused) {
+                    view.playSoundEffect(SoundEffectConstants.NAVIGATION_RIGHT)
+                }
                 onFocusChange?.invoke(nowFocused)
             }
         }
-        .clickable(onClick = onClick)
+        .clickable(onClick = {
+            view.playSoundEffect(SoundEffectConstants.CLICK)
+            onClick()
+        })
 }

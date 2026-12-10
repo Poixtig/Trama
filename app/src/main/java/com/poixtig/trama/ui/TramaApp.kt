@@ -2,6 +2,7 @@ package com.poixtig.trama.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -9,6 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
@@ -84,6 +87,9 @@ fun TramaApp(
     var initError by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    val sidebarFocusRequester = remember { FocusRequester() }
+    val contentFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         runCatching {
@@ -188,54 +194,75 @@ fun TramaApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .focusProperties {
-                            canFocus = mainInteractive
                             enter = { if (mainInteractive) FocusRequester.Default else FocusRequester.Cancel }
                         }
                 ) {
                     SidebarNav(
                         activeTab = activeTab,
-                        onSelectTab = { activeTab = it }
+                        onSelectTab = { activeTab = it },
+                        sidebarFocusRequester = sidebarFocusRequester,
+                        contentFocusRequester = contentFocusRequester
                     )
 
                     Box(modifier = Modifier.weight(1f)) {
-                        when (activeTab) {
-                            NavTab.HOME -> HomeScreen(
-                                repository = container.dramaRepository,
-                                coreReady = coreReady,
-                                onOpenDrama = openDrama
-                            )
+                        AnimatedContent(
+                            targetState = activeTab,
+                            transitionSpec = {
+                                if (reduceMotion) {
+                                    fadeIn(tween(70)) togetherWith fadeOut(tween(50))
+                                } else {
+                                    (fadeIn(tween(190, easing = FastOutSlowInEasing)) +
+                                        slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 28 }) togetherWith
+                                        fadeOut(tween(120, easing = FastOutSlowInEasing))
+                                }
+                            },
+                            label = "trama_tab_switch"
+                        ) { tab ->
+                            when (tab) {
+                                NavTab.HOME -> HomeScreen(
+                                    repository = container.dramaRepository,
+                                    coreReady = coreReady,
+                                    onOpenDrama = openDrama,
+                                    firstFocusRequester = contentFocusRequester
+                                )
 
-                            NavTab.RANKING -> RankingScreen(
-                                repository = container.dramaRepository,
-                                coreReady = coreReady,
-                                onOpenDrama = openDrama
-                            )
+                                NavTab.RANKING -> RankingScreen(
+                                    repository = container.dramaRepository,
+                                    coreReady = coreReady,
+                                    onOpenDrama = openDrama,
+                                    firstFocusRequester = contentFocusRequester
+                                )
 
-                            NavTab.CATEGORY -> CategoryScreen(
-                                repository = container.dramaRepository,
-                                coreReady = coreReady,
-                                onOpenDrama = openDrama
-                            )
+                                NavTab.CATEGORY -> CategoryScreen(
+                                    repository = container.dramaRepository,
+                                    coreReady = coreReady,
+                                    onOpenDrama = openDrama,
+                                    firstFocusRequester = contentFocusRequester
+                                )
 
-                            NavTab.SEARCH -> SearchScreen(
-                                repository = container.dramaRepository,
-                                onOpenDrama = openDrama
-                            )
+                                NavTab.SEARCH -> SearchScreen(
+                                    repository = container.dramaRepository,
+                                    onOpenDrama = openDrama,
+                                    firstFocusRequester = contentFocusRequester
+                                )
 
-                            NavTab.LIBRARY -> LibraryScreen(
-                                repository = container.dramaRepository,
-                                libraryStore = container.libraryStore,
-                                onOpenDrama = openDrama
-                            )
+                                NavTab.LIBRARY -> LibraryScreen(
+                                    repository = container.dramaRepository,
+                                    libraryStore = container.libraryStore,
+                                    onOpenDrama = openDrama,
+                                    firstFocusRequester = contentFocusRequester
+                                )
 
-                            NavTab.SETTINGS -> SettingsScreen(
-                                container = container,
-                                onOpenDiagnostics = {
-                                    TramaDiagnostics.info("NAV", "进入运行日志与崩溃报告页")
-                                    route = TramaRoute.Diagnostics
-                                },
-                                onUpdateAvailable = { pendingUpdate = it }
-                            )
+                                NavTab.SETTINGS -> SettingsScreen(
+                                    container = container,
+                                    onOpenDiagnostics = {
+                                        TramaDiagnostics.info("NAV", "进入运行日志与崩溃报告页")
+                                        route = TramaRoute.Diagnostics
+                                    },
+                                    onUpdateAvailable = { pendingUpdate = it },
+                                    firstFocusRequester = contentFocusRequester
+                                )
+                            }
                         }
                     }
                 }
@@ -251,7 +278,6 @@ fun TramaApp(
                                 .fillMaxSize()
                                 .focusGroup()
                                 .focusProperties {
-                                    canFocus = detailInteractive
                                     enter = { if (detailInteractive) FocusRequester.Default else FocusRequester.Cancel }
                                 }
                         ) {
@@ -281,7 +307,6 @@ fun TramaApp(
                             .fillMaxSize()
                             .focusGroup()
                             .focusProperties {
-                                canFocus = diagInteractive
                                 enter = { if (diagInteractive) FocusRequester.Default else FocusRequester.Cancel }
                             }
                     ) {
@@ -300,7 +325,6 @@ fun TramaApp(
                                 .fillMaxSize()
                                 .focusGroup()
                                 .focusProperties {
-                                    canFocus = playerInteractive
                                     enter = { if (playerInteractive) FocusRequester.Default else FocusRequester.Cancel }
                                 }
                         ) {

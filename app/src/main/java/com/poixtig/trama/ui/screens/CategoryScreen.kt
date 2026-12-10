@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,7 +47,8 @@ import kotlinx.coroutines.launch
 fun CategoryScreen(
     repository: DramaRepository,
     coreReady: Boolean,
-    onOpenDrama: (Drama) -> Unit
+    onOpenDrama: (Drama) -> Unit,
+    firstFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
@@ -118,10 +121,11 @@ fun CategoryScreen(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(categories, key = { it.id.ifEmpty { it.name } }) { cat ->
+            itemsIndexed(categories, key = { _, c -> c.id.ifEmpty { c.name } }) { idx, cat ->
                 var focused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
+                        .then(if (idx == 0 && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
                         .tramaFocusableGlass(
                             shape = RoundedCornerShape(20.dp),
                             selected = cat.id == selectedCategory.id,
