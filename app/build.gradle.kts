@@ -35,6 +35,15 @@ android {
         }
     }
 
+    signingConfigs {
+        create("tramaFixed") {
+            storeFile = file("trama-signing.jks")
+            storePassword = "trama2026tv"
+            keyAlias = "trama"
+            keyPassword = "trama2026tv"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -43,7 +52,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("tramaFixed")
         }
     }
 
