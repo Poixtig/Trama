@@ -82,13 +82,17 @@ class DetailCache(
                 put("storedAt", entry.storedAtMs)
                 put("raw", entry.raw)
             }
-            // Evict expired disk entries
+            // Evict expired and oldest overflow disk entries
             val cutoff = nowMs - DISK_TTL_MS
-            val cleaned = existing.filterValues { elem ->
-                val ts = runCatching { elem.jsonObject["storedAt"]?.jsonPrimitive?.longOrNull }.getOrNull() ?: 0L
-                ts >= cutoff
-            }
-            diskFile.writeText(JsonObject(cleaned).toString())
+            val fresh = existing.entries
+                .mapNotNull { (k, v) ->
+                    val ts = runCatching { v.jsonObject["storedAt"]?.jsonPrimitive?.longOrNull }.getOrNull() ?: 0L
+                    if (ts >= cutoff) Triple(k, v, ts) else null
+                }
+                .sortedByDescending { it.third }
+                .take(MAX_ENTRIES)
+                .associate { it.first to it.second }
+            diskFile.writeText(JsonObject(fresh).toString())
         }
     }
 

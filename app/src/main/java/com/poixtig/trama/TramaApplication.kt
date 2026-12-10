@@ -11,6 +11,10 @@ import com.poixtig.trama.diagnostics.TramaDiagnostics
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -21,11 +25,17 @@ import java.util.concurrent.TimeUnit
  */
 class TramaApplication : Application(), ImageLoaderFactory {
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     val container: TramaContainer by lazy { TramaContainer(this) }
 
     override fun onCreate() {
         super.onCreate()
         TramaDiagnostics.install(this)
+        appScope.launch {
+            val limitMb = container.libraryStore.settings.value.cacheLimitMb
+            container.cacheManager.enforceBudget(maxMb = limitMb, cleanStaleApks = true)
+        }
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -49,7 +59,7 @@ class TramaApplication : Application(), ImageLoaderFactory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(File(cacheDir, "trama_cover_disk_cache"))
-                    .maxSizeBytes(64L * 1024L * 1024L)
+                    .maxSizeBytes(((container.libraryStore.settings.value.cacheLimitMb / 2).coerceIn(32, 128)).toLong() * 1024L * 1024L)
                     .build()
             }
             .build()

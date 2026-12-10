@@ -123,5 +123,6 @@ data class AppSettings(
     val ambientBackdrop: Boolean = true,
     val reduceTransparency: Boolean = false,
     val reduceMotion: Boolean = false,
-    val backHidesHudFirst: Boolean = true
+    val backHidesHudFirst: Boolean = true,
+    val cacheLimitMb: Int = 128
 )

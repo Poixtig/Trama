@@ -1,7 +1,7 @@
 {
-  "versionCode": 14,
-  "versionName": "1.0.13",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.13/Trama-v1.0.13-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.13/Trama-v1.0.13-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.13（Go 核心解耦 + GPU 渲染与协程生命周期优化）：\n1. Go 核心解耦：将 core-go/core/cenc_decrypt.go 拆分为 mp4_box.go、cenc_sample.go 与 cenc_decrypt.go 三个职责清晰的独立模块；\n2. 性能与内存优化：TramaGlass 焦点缩放切换为 GPU graphicsLayer 渲染，消除按钮与卡片焦点切换时的布局重算；\n3. 稳定性提升：PlaybackController 释放链路收敛至结构化 NonCancellable 协程，杜绝非托管协程泄漏。"
+  "versionCode": 15,
+  "versionName": "1.0.14",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.14/Trama-v1.0.14-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.14/Trama-v1.0.14-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.14（统一磁盘缓存上限 + 超限自动清理冗余）：\n1. 新增 TramaCacheManager 统一管理 OTA 残留安装包、Go 核心封面、Coil 海报缓存与剧集详情缓存，默认上限 128 MB（支持 64 / 128 / 256 MB 切换），启动与调整上限时超限自动按优先级与修改时间清理最旧冗余文件至 80% 安全水位；\n2. 收紧 Go 核心本地封面缓存上限（256 MB/2000 条 -> 48 MB/400 条），并与 Coil 磁盘缓存联动配额，剧集详情磁盘缓存限制最多 60 条；\n3. 设置页新增「缓存上限」选项与实时容量显示，支持一键清理全部应用缓存。"
 }

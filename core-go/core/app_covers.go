@@ -21,8 +21,8 @@ import (
 )
 
 const nativeCoverMaxBytes = 20 << 20
-const nativeCoverCacheBytes = 256 << 20
-const nativeCoverCacheEntries = 2000
+const nativeCoverCacheBytes = 48 << 20
+const nativeCoverCacheEntries = 400
 const nativeCoverTTL = 30 * 24 * time.Hour
 
 type nativeCoverEntry struct {

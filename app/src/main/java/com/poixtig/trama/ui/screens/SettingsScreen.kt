@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.trama.BuildConfig
+import com.poixtig.trama.data.cache.TramaCacheManager
 import com.poixtig.trama.di.TramaContainer
 import com.poixtig.trama.diagnostics.LogLevel
 import com.poixtig.trama.diagnostics.TramaDiagnostics
@@ -51,6 +53,11 @@ fun SettingsScreen(
 
     var checkingUpdate by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
+    var cacheBytes by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(Unit) {
+        cacheBytes = container.cacheManager.totalCacheBytes()
+    }
 
     Column(
         modifier = Modifier
@@ -158,12 +165,38 @@ fun SettingsScreen(
         )
 
         SettingActionRow(
-            title = "清理剧集详情缓存",
-            value = "释放空间",
+            title = "缓存上限（超限自动清理冗余）",
+            value = if (settings.cacheLimitMb == TramaCacheManager.DEFAULT_LIMIT_MB) {
+                "${settings.cacheLimitMb} MB（推荐）"
+            } else {
+                "${settings.cacheLimitMb} MB"
+            },
+            onClick = {
+                val presets = TramaCacheManager.PRESET_LIMITS_MB
+                val idx = presets.indexOf(settings.cacheLimitMb)
+                val nextMb = presets[(idx + 1) % presets.size]
+                container.libraryStore.updateSettings { it.copy(cacheLimitMb = nextMb) }
+                scope.launch {
+                    val report = container.cacheManager.enforceBudget(nextMb, cleanStaleApks = true)
+                    cacheBytes = report.afterBytes
+                    feedback = if (report.deletedFiles > 0) {
+                        "缓存上限已设为 ${nextMb} MB，已自动清理 ${report.deletedFiles} 项冗余"
+                    } else {
+                        "缓存上限已设为 ${nextMb} MB（超出将自动清理最旧缓存）"
+                    }
+                }
+            }
+        )
+
+        SettingActionRow(
+            title = "清理应用缓存",
+            value = cacheBytes?.let { "${TramaCacheManager.formatBytes(it)} / ${settings.cacheLimitMb} MB" } ?: "计算中...",
             onClick = {
                 scope.launch {
                     container.dramaRepository.clearCaches()
-                    feedback = "详情缓存已清理"
+                    val report = container.cacheManager.clearAll()
+                    cacheBytes = report.afterBytes
+                    feedback = "已释放 ${TramaCacheManager.formatBytes((report.beforeBytes - report.afterBytes).coerceAtLeast(0L))} 缓存空间"
                 }
             }
         )

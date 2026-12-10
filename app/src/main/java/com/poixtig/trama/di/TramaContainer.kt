@@ -2,6 +2,7 @@ package com.poixtig.trama.di
 
 import android.content.Context
 import com.poixtig.trama.data.cache.DetailCache
+import com.poixtig.trama.data.cache.TramaCacheManager
 import com.poixtig.trama.data.local.SharedPrefsLibraryStore
 import com.poixtig.trama.data.nativebridge.JniNativeGateway
 import com.poixtig.trama.data.nativebridge.NativeGateway
@@ -23,6 +24,10 @@ class TramaContainer(private val appContext: Context) {
 
     private val detailCache: DetailCache by lazy {
         DetailCache(File(appContext.cacheDir, "detail_cache"))
+    }
+
+    val cacheManager: TramaCacheManager by lazy {
+        TramaCacheManager(appContext, detailCache)
     }
 
     val dramaRepository: DramaRepository by lazy {
