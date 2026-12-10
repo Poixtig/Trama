@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "1.0.4",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.4/Trama-v1.0.4-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.4（安全加固）：\n1. 关闭 AndroidManifest allowBackup，防止客厅共享电视通过 ADB 备份导出本地观看记录与配置；\n2. OTA 更新器新增严格 HTTPS 域名白名单校验（仅放行 github.com/Poixtig/Trama 与 objects.githubusercontent.com 官方 .apk 链接），防第三方镜像劫持。"
+  "versionCode": 6,
+  "versionName": "1.0.5",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.5/Trama-v1.0.5-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.5（核心修复 + 红果推荐榜 + 转场动效）：\n1. 修复短剧无法播放：在 Media3 ExoPlayer 接入原生 ClearKey CENC 解密，完整支持红果加密 MP4 硬件解码播放；\n2. 修复首页推荐报错（请求标记无效 / 分类参数无效）：对齐 Go 核心原生推荐分类（真人短剧 / 漫剧精选 / AI 短剧）并净化会话标识；\n3. 新增侧边栏「榜单」页（红果推荐榜）：接入总热播榜、真人剧榜、漫剧榜、AI剧榜，带 TOP 角标与热度展示；\n4. 新增详情页/播放器/诊断页平滑淡入缩放转场，退回主页保留原滚动状态不再闪切。"
 }

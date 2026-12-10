@@ -39,13 +39,9 @@ import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import kotlinx.coroutines.launch
 
 private val HOME_GENRES = listOf(
-    "" to "精选推荐",
-    "都市" to "都市",
-    "古装" to "古装",
-    "甜宠" to "甜宠",
-    "逆袭" to "逆袭",
-    "悬疑" to "悬疑",
-    "漫剧" to "漫剧"
+    "short_play" to "真人短剧",
+    "comic_series" to "漫剧精选",
+    "ai_series" to "AI 短剧"
 )
 
 @Composable
@@ -55,7 +51,7 @@ fun HomeScreen(
     onOpenDrama: (Drama) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var activeGenre by remember { mutableStateOf("") }
+    var activeGenre by remember { mutableStateOf("short_play") }
     var items by remember { mutableStateOf<List<Drama>>(emptyList()) }
     var hasMore by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }

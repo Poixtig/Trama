@@ -68,7 +68,23 @@ data class CatalogCategory(
 data class RankingBoard(
     val id: String,
     val name: String,
-    val source: String = "hongguo"
+    val source: String = "hongguo",
+    val description: String = ""
+)
+
+data class RankedDrama(
+    val rank: Int,
+    val drama: Drama,
+    val metric: String = ""
+)
+
+data class RankingPage(
+    val boardId: String,
+    val items: List<RankedDrama>,
+    val hasMore: Boolean = false,
+    val page: Int = 1,
+    val updatedText: String = "",
+    val warning: String = ""
 )
 
 data class PlaybackPlan(

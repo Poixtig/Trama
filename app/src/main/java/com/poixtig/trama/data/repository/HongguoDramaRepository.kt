@@ -9,7 +9,9 @@ import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.DramaDetail
 import com.poixtig.trama.domain.model.Episode
 import com.poixtig.trama.domain.model.PlaybackPlan
+import com.poixtig.trama.domain.model.RankedDrama
 import com.poixtig.trama.domain.model.RankingBoard
+import com.poixtig.trama.domain.model.RankingPage
 import com.poixtig.trama.domain.repository.DramaRepository
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -65,11 +67,15 @@ class HongguoDramaRepository(
     }
 
     override suspend fun recommendations(genre: String, more: Boolean, force: Boolean): CatalogPage {
+        val safeGenre = when (genre) {
+            "short_play", "comic_series", "ai_series" -> genre
+            else -> "short_play"
+        }
         val data = readCall(
-            scope = "recommendations-$genre",
+            scope = "recommendations-$safeGenre",
             payload = buildJsonObject {
                 put("action", "recommendations")
-                put("category", genre)
+                put("category", safeGenre)
                 put("command", if (more) "more" else "")
                 put("force", force)
             }
@@ -133,20 +139,38 @@ class HongguoDramaRepository(
             if (source != SOURCE_HONGGUO) return@mapNotNull null
             val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: id
-            RankingBoard(id = id, name = name, source = source)
+            val desc = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            RankingBoard(id = id, name = name, source = source, description = desc)
         }
     }
 
-    override suspend fun rankings(boardId: String, page: Int, force: Boolean): CatalogPage {
-        val data = gateway.call(
-            buildJsonObject {
+    override suspend fun rankings(boardId: String, page: Int, force: Boolean): RankingPage {
+        val data = readCall(
+            scope = "rankings-$boardId",
+            payload = buildJsonObject {
                 put("action", "rankings")
                 put("board", boardId)
                 put("page", page)
                 put("force", force)
             }
         )
-        return parseCatalogPage(data)
+        val rankedItems = data["items"]?.jsonArray.orEmpty().mapIndexedNotNull { idx, elem ->
+            runCatching {
+                val obj = elem.jsonObject
+                val dramaObj = obj["drama"]?.jsonObject ?: obj
+                val rank = obj["rank"]?.jsonPrimitive?.intOrNull ?: ((page - 1) * 20 + idx + 1)
+                val metric = obj["metric"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                RankedDrama(rank = rank, drama = parseDrama(dramaObj), metric = metric)
+            }.getOrNull()
+        }
+        return RankingPage(
+            boardId = data["boardId"]?.jsonPrimitive?.contentOrNull ?: boardId,
+            items = rankedItems,
+            hasMore = data["hasMore"]?.jsonPrimitive?.booleanOrNull == true,
+            page = (data["page"]?.jsonPrimitive?.intOrNull ?: page).coerceAtLeast(1),
+            updatedText = data["updatedText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            warning = data["warning"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        )
     }
 
     override suspend fun resolveCoverPath(drama: Drama, force: Boolean): String? {
@@ -276,9 +300,10 @@ class HongguoDramaRepository(
         timeoutMs: Long = 35_000L
     ): JsonObject {
         val seq = readSeq.incrementAndGet()
+        val safeScope = scope.replace(Regex("[^A-Za-z0-9._:-]"), "_").take(64).ifBlank { "read" }
         val withSession = buildJsonObject {
             payload.forEach { (k, v) -> put(k, v) }
-            put("session", "$sessionOwner:$scope")
+            put("session", "$sessionOwner:$safeScope")
             put("sequence", seq)
         }
         return gateway.call(withSession, timeoutMs)

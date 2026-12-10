@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +39,7 @@ import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 
 enum class NavTab(val label: String, val icon: ImageVector) {
     HOME("推荐", Icons.Rounded.Home),
+    RANKING("榜单", Icons.Rounded.Star),
     CATEGORY("片库", Icons.Rounded.Explore),
     SEARCH("搜索", Icons.Rounded.Search),
     LIBRARY("追剧", Icons.Rounded.Bookmark),

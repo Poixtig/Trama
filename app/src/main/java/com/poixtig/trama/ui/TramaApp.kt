@@ -2,10 +2,20 @@ package com.poixtig.trama.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.poixtig.trama.di.TramaContainer
 import com.poixtig.trama.diagnostics.TramaDiagnostics
 import com.poixtig.trama.domain.model.Drama
@@ -33,8 +45,10 @@ import com.poixtig.trama.ui.screens.DiagnosticsScreen
 import com.poixtig.trama.ui.screens.HomeScreen
 import com.poixtig.trama.ui.screens.LibraryScreen
 import com.poixtig.trama.ui.screens.PlayerScreen
+import com.poixtig.trama.ui.screens.RankingScreen
 import com.poixtig.trama.ui.screens.SearchScreen
 import com.poixtig.trama.ui.screens.SettingsScreen
+import com.poixtig.trama.ui.theme.LocalReduceMotion
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.updater.UpdateCheckResult
 import com.poixtig.trama.updater.UpdateInfo
@@ -56,8 +70,11 @@ fun TramaApp(
     onExitApp: () -> Unit
 ) {
     val context = LocalContext.current
+    val reduceMotion = LocalReduceMotion.current
     var activeTab by remember { mutableStateOf(NavTab.HOME) }
     var route by remember { mutableStateOf<TramaRoute>(TramaRoute.Main) }
+    var lastDetail by remember { mutableStateOf<TramaRoute.Detail?>(null) }
+    var lastPlayer by remember { mutableStateOf<TramaRoute.Player?>(null) }
     var coreReady by remember { mutableStateOf(false) }
     var initError by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -77,7 +94,6 @@ fun TramaApp(
         }
     }
 
-    // Silent background auto-update check on startup
     LaunchedEffect(coreReady) {
         if (!coreReady) return@LaunchedEffect
         val res = container.updateChecker.checkForUpdate()
@@ -89,7 +105,12 @@ fun TramaApp(
     BackHandler(enabled = true) {
         when {
             pendingUpdate != null -> pendingUpdate = null
-            route is TramaRoute.Player -> route = TramaRoute.Detail((route as TramaRoute.Player).drama)
+            route is TramaRoute.Player -> {
+                val d = (route as TramaRoute.Player).drama
+                val det = TramaRoute.Detail(d)
+                lastDetail = det
+                route = det
+            }
             route is TramaRoute.Detail -> route = TramaRoute.Main
             route is TramaRoute.Diagnostics -> route = TramaRoute.Main
             activeTab != NavTab.HOME -> activeTab = NavTab.HOME
@@ -103,6 +124,25 @@ fun TramaApp(
                 }
             }
         }
+    }
+
+    val openDrama: (Drama) -> Unit = { drama ->
+        val det = TramaRoute.Detail(drama)
+        lastDetail = det
+        route = det
+    }
+
+    val enterTransition = if (reduceMotion) {
+        fadeIn(tween(80))
+    } else {
+        fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+            scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.96f)
+    }
+    val exitTransition = if (reduceMotion) {
+        fadeOut(tween(60))
+    } else {
+        fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+            scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.96f)
     }
 
     val ambientCanvas = Brush.verticalGradient(
@@ -123,36 +163,12 @@ fun TramaApp(
 
             !coreReady -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = TramaPalette.PureWhite)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = TramaPalette.PureWhite)
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(text = "正在启动红果核心...", fontSize = 14.sp, color = TramaPalette.TextSecondary)
+                    }
                 }
-            }
-
-            route is TramaRoute.Player -> {
-                val current = route as TramaRoute.Player
-                PlayerScreen(
-                    container = container,
-                    drama = current.drama,
-                    episodes = current.episodes,
-                    initialIndex = current.initialIndex,
-                    onExit = { route = TramaRoute.Detail(current.drama) }
-                )
-            }
-
-            route is TramaRoute.Detail -> {
-                val current = route as TramaRoute.Detail
-                DetailScreen(
-                    drama = current.drama,
-                    repository = container.dramaRepository,
-                    libraryStore = container.libraryStore,
-                    onPlay = { d, eps, idx ->
-                        route = TramaRoute.Player(d, eps, idx)
-                    },
-                    onBack = { route = TramaRoute.Main }
-                )
-            }
-
-            route is TramaRoute.Diagnostics -> {
-                DiagnosticsScreen(onBack = { route = TramaRoute.Main })
             }
 
             else -> {
@@ -167,24 +183,30 @@ fun TramaApp(
                             NavTab.HOME -> HomeScreen(
                                 repository = container.dramaRepository,
                                 coreReady = coreReady,
-                                onOpenDrama = { route = TramaRoute.Detail(it) }
+                                onOpenDrama = openDrama
+                            )
+
+                            NavTab.RANKING -> RankingScreen(
+                                repository = container.dramaRepository,
+                                coreReady = coreReady,
+                                onOpenDrama = openDrama
                             )
 
                             NavTab.CATEGORY -> CategoryScreen(
                                 repository = container.dramaRepository,
                                 coreReady = coreReady,
-                                onOpenDrama = { route = TramaRoute.Detail(it) }
+                                onOpenDrama = openDrama
                             )
 
                             NavTab.SEARCH -> SearchScreen(
                                 repository = container.dramaRepository,
-                                onOpenDrama = { route = TramaRoute.Detail(it) }
+                                onOpenDrama = openDrama
                             )
 
                             NavTab.LIBRARY -> LibraryScreen(
                                 repository = container.dramaRepository,
                                 libraryStore = container.libraryStore,
-                                onOpenDrama = { route = TramaRoute.Detail(it) }
+                                onOpenDrama = openDrama
                             )
 
                             NavTab.SETTINGS -> SettingsScreen(
@@ -193,6 +215,54 @@ fun TramaApp(
                                 onUpdateAvailable = { pendingUpdate = it }
                             )
                         }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = route is TramaRoute.Detail,
+                    enter = enterTransition,
+                    exit = exitTransition
+                ) {
+                    lastDetail?.let { current ->
+                        DetailScreen(
+                            drama = current.drama,
+                            repository = container.dramaRepository,
+                            libraryStore = container.libraryStore,
+                            onPlay = { d, eps, idx ->
+                                val p = TramaRoute.Player(d, eps, idx)
+                                lastPlayer = p
+                                route = p
+                            },
+                            onBack = { route = TramaRoute.Main }
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = route is TramaRoute.Diagnostics,
+                    enter = enterTransition,
+                    exit = exitTransition
+                ) {
+                    DiagnosticsScreen(onBack = { route = TramaRoute.Main })
+                }
+
+                AnimatedVisibility(
+                    visible = route is TramaRoute.Player,
+                    enter = fadeIn(tween(if (reduceMotion) 80 else 220)),
+                    exit = fadeOut(tween(if (reduceMotion) 60 else 180))
+                ) {
+                    lastPlayer?.let { current ->
+                        PlayerScreen(
+                            container = container,
+                            drama = current.drama,
+                            episodes = current.episodes,
+                            initialIndex = current.initialIndex,
+                            onExit = {
+                                val det = TramaRoute.Detail(current.drama)
+                                lastDetail = det
+                                route = det
+                            }
+                        )
                     }
                 }
             }

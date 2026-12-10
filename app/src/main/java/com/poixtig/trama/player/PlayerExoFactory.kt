@@ -1,6 +1,7 @@
 package com.poixtig.trama.player
 
 import android.content.Context
+import android.util.Base64
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -9,13 +10,22 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
+import androidx.media3.exoplayer.drm.ExoMediaDrm
+import androidx.media3.exoplayer.drm.FrameworkMediaDrm
+import androidx.media3.exoplayer.drm.MediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import com.poixtig.trama.diagnostics.TramaDiagnostics
 import com.poixtig.trama.domain.model.PlaybackPlan
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 /**
  * Isolated Media3 ExoPlayer factory tuned specifically for 32-bit armeabi-v7a TVs
- * with 192 MB Dalvik heap: 12 MB buffer cap, 650 ms fast start, hardware-first decoding.
+ * with 192 MB Dalvik heap: 12 MB buffer cap, 650 ms fast start, hardware-first decoding,
+ * and native ClearKey CENC decryption for Hongguo encrypted MP4 streams.
  */
 object PlayerExoFactory {
 
@@ -61,6 +71,72 @@ object PlayerExoFactory {
         val mediaSourceFactory = DefaultMediaSourceFactory(context.applicationContext)
             .setDataSourceFactory(httpFactory)
 
+        val keyBytes = decodeHexKey(plan.decryptionKey)
+        if (keyBytes != null) {
+            val keyB64Url = Base64.encodeToString(
+                keyBytes,
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            val callback = object : MediaDrmCallback {
+                override fun executeProvisionRequest(
+                    uuid: UUID,
+                    request: ExoMediaDrm.ProvisionRequest
+                ): ByteArray = ByteArray(0)
+
+                override fun executeKeyRequest(
+                    uuid: UUID,
+                    request: ExoMediaDrm.KeyRequest
+                ): ByteArray {
+                    val reqJson = runCatching {
+                        JSONObject(String(request.data, Charsets.UTF_8))
+                    }.getOrNull()
+                    val kids = reqJson?.optJSONArray("kids")
+                    val keysArray = JSONArray()
+                    if (kids != null && kids.length() > 0) {
+                        for (i in 0 until kids.length()) {
+                            val kid = kids.optString(i)
+                            if (kid.isNotBlank()) {
+                                keysArray.put(
+                                    JSONObject()
+                                        .put("kty", "oct")
+                                        .put("k", keyB64Url)
+                                        .put("kid", kid)
+                                )
+                            }
+                        }
+                    } else {
+                        keysArray.put(
+                            JSONObject()
+                                .put("kty", "oct")
+                                .put("k", keyB64Url)
+                                .put("kid", keyB64Url)
+                        )
+                    }
+                    val resp = JSONObject()
+                        .put("keys", keysArray)
+                        .put("type", "temporary")
+                        .toString()
+                    TramaDiagnostics.info("PLAYER", "ClearKey CENC 密钥已下发 (kids=${keysArray.length()})")
+                    return resp.toByteArray(Charsets.UTF_8)
+                }
+            }
+            val drmManager = DefaultDrmSessionManager.Builder()
+                .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                .setMultiSession(false)
+                .build(callback)
+            mediaSourceFactory.setDrmSessionManagerProvider { drmManager }
+        }
+
         return mediaSourceFactory.createMediaSource(MediaItem.fromUri(plan.url))
+    }
+
+    private fun decodeHexKey(hex: String): ByteArray? {
+        val clean = hex.trim()
+        if (clean.length != 32) return null
+        return runCatching {
+            ByteArray(16) { i ->
+                clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+            }
+        }.getOrNull()
     }
 }

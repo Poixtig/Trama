@@ -249,7 +249,7 @@ class PlaybackController(
         }
         activePlan = plan
         val routeText = if (plan.routeCount > 1) "线路 ${plan.routeIndex + 1}/${plan.routeCount}" else ""
-        TramaDiagnostics.info("PLAYER", "起播成功 ($routeText · local=${plan.local})")
+        TramaDiagnostics.info("PLAYER", "起播就绪 ($routeText · local=${plan.local} · keyLen=${plan.decryptionKey.length})")
         _state.update { it.copy(routeLabel = routeText, errorMessage = null) }
 
         val source = PlayerExoFactory.buildMediaSource(context, plan)

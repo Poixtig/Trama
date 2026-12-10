@@ -7,6 +7,7 @@ import com.poixtig.trama.domain.model.DramaDetail
 import com.poixtig.trama.domain.model.Episode
 import com.poixtig.trama.domain.model.PlaybackPlan
 import com.poixtig.trama.domain.model.RankingBoard
+import com.poixtig.trama.domain.model.RankingPage
 
 /**
  * Pure domain contract for Hongguo short-drama data & playback resolution.
@@ -22,7 +23,7 @@ interface DramaRepository {
     suspend fun suggestions(query: String): List<String>
 
     suspend fun rankingBoards(): List<RankingBoard>
-    suspend fun rankings(boardId: String, page: Int = 1, force: Boolean = false): CatalogPage
+    suspend fun rankings(boardId: String, page: Int = 1, force: Boolean = false): RankingPage
 
     suspend fun resolveCoverPath(drama: Drama, force: Boolean = false): String?
     suspend fun detail(drama: Drama, forceRefresh: Boolean = false): DramaDetail
