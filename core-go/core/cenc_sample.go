@@ -1,7 +1,6 @@
 package core
 
 import (
-	"crypto/aes"
 	"crypto/cipher"
 	"encoding/binary"
 )
