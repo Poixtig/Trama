@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "1.0.7",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.7/Trama-v1.0.7-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.7/Trama-v1.0.7-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.7（彻底修复分集与播放 + 侧边栏跨栏焦点 + 切换动效与音效）：\n1. 彻底修复所有短剧只显示 3 集并报「红果章节 ID 无效」：升级详情接口使用真实 551 Argus+Ladon 签名与注册身份获取完整全集数字视频 ID，并拦截网页端不可播放的 v1_ 试看占位 ID；\n2. 彻底修复侧边栏按右键无法进入推荐/榜单/片库等右侧内容区：移除父容器错误的 canFocus 属性并建立侧边栏与内容区确定性 FocusRequester 跨栏通道；\n3. 新增侧边栏 Tab 切换平滑淡入微滑动效，并为遥控器焦点移动与确认操作接入原生 Android TV 系统音效反馈。"
+  "versionCode": 9,
+  "versionName": "1.0.8",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.8/Trama-v1.0.8-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.8/Trama-v1.0.8-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.8（多国内镜像并发竞速 OTA 升级）：\n1. 新增 13 个国内 GitHub 加速镜像节点 + jsDelivr CDN 并发竞速拉取更新清单，彻底解决国内直连超时问题；\n2. APK 下载新增 Range 并发探针测速，自动优选最快节点流式下载，中途断流自动无感切换次优节点，并保留官方域名白名单与 PK 安装包完整性校验。"
 }
