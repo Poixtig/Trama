@@ -267,7 +267,7 @@ class HongguoDramaRepository(
                     put("quality", quality)
                     put("force", true)
                 },
-                timeoutMs = 20_000L
+                timeoutMs = 28_000L
             )
             parsePlaybackPlan(data)
         }.getOrNull()

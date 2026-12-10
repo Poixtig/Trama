@@ -45,7 +45,8 @@ data class PlaybackUiState(
     val routeLabel: String = "",
     val errorMessage: String? = null,
     val showHud: Boolean = true,
-    val showEpisodeDrawer: Boolean = false
+    val showEpisodeDrawer: Boolean = false,
+    val preloadedNext: Boolean = false
 ) {
     val currentEpisode: Episode? get() = episodes.getOrNull(currentIndex)
 }
@@ -82,6 +83,8 @@ class PlaybackController(
     val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
 
     private var activePlan: PlaybackPlan? = null
+    private var preloadedIndex: Int = -1
+    private var preloadedPlan: PlaybackPlan? = null
     private var resolveJob: Job? = null
     private var preloadJob: Job? = null
     private var hudAutoHideJob: Job? = null
@@ -221,21 +224,37 @@ class PlaybackController(
         activePlan = null
         _progress.value = PlaybackProgress()
 
+        val cachedPlan = if (preloadedIndex == index) preloadedPlan else null
+        val stalePreloadSession = if (preloadedIndex != index) preloadedPlan?.session.orEmpty() else ""
+        preloadedIndex = -1
+        preloadedPlan = null
+
         _state.update {
             it.copy(
                 currentIndex = index,
-                isLoading = true,
+                isLoading = cachedPlan == null,
                 errorMessage = null,
-                routeLabel = ""
+                routeLabel = "",
+                preloadedNext = false
             )
         }
         showHudTemporarily(autoHide = true)
-        TramaDiagnostics.info("PLAYER", "解析剧集「${drama.title}」第 ${episode.number} 集")
 
-        resolveJob = scope.launch {
-            if (previousSession.isNotEmpty()) {
-                repository.releaseSession(previousSession)
+        if (previousSession.isNotEmpty() || stalePreloadSession.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                if (previousSession.isNotEmpty()) repository.releaseSession(previousSession)
+                if (stalePreloadSession.isNotEmpty()) repository.releaseSession(stalePreloadSession)
             }
+        }
+
+        if (cachedPlan != null && cachedPlan.url.isNotBlank()) {
+            TramaDiagnostics.info("PLAYER", "命中预载秒播「${drama.title}」第 ${episode.number} 集 (${cachedPlan.prefetchedBytes / 1024} KB)")
+            startPlan(cachedPlan, episode, applyResume)
+            return
+        }
+
+        TramaDiagnostics.info("PLAYER", "解析剧集「${drama.title}」第 ${episode.number} 集")
+        resolveJob = scope.launch {
             try {
                 val plan = repository.resolvePlayback(drama, episode)
                 startPlan(plan, episode, applyResume)
@@ -303,11 +322,23 @@ class PlaybackController(
     }
 
     private fun scheduleNextPreload() {
-        val nextEpisode = episodes.getOrNull(_state.value.currentIndex + 1) ?: return
+        val nextIndex = _state.value.currentIndex + 1
+        val nextEpisode = episodes.getOrNull(nextIndex) ?: return
+        if (preloadedIndex == nextIndex && preloadedPlan != null) return
         preloadJob?.cancel()
         preloadJob = scope.launch {
-            delay(2_500L)
-            repository.preloadNext(drama, nextEpisode)
+            delay(1_000L)
+            val plan = repository.preloadNext(drama, nextEpisode)
+            if (plan != null && plan.url.isNotBlank()) {
+                val stale = preloadedPlan?.session.orEmpty()
+                preloadedIndex = nextIndex
+                preloadedPlan = plan
+                _state.update { it.copy(preloadedNext = true) }
+                TramaDiagnostics.info("PLAYER", "预载完成: 第 ${nextEpisode.number} 集 (${plan.prefetchedBytes / 1024} KB)")
+                if (stale.isNotEmpty() && stale != plan.session) {
+                    launch(Dispatchers.IO) { repository.releaseSession(stale) }
+                }
+            }
         }
     }
 
@@ -346,6 +377,9 @@ class PlaybackController(
     fun release() {
         persistCurrentProgress(forceFinished = false)
         val session = activePlan?.session.orEmpty()
+        val preSession = preloadedPlan?.session.orEmpty()
+        preloadedPlan = null
+        preloadedIndex = -1
         resolveJob?.cancel()
         preloadJob?.cancel()
         hudAutoHideJob?.cancel()
@@ -354,6 +388,7 @@ class PlaybackController(
         CoroutineScope(Dispatchers.IO).launch {
             repository.cancelPlayback()
             if (session.isNotEmpty()) repository.releaseSession(session)
+            if (preSession.isNotEmpty() && preSession != session) repository.releaseSession(preSession)
         }
         scope.cancel()
     }

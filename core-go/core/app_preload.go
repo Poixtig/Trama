@@ -29,7 +29,7 @@ func (engine *nativeEngine) nativePreload(ctx context.Context, input nativeInput
 	stream := engine.stream
 	engine.mu.Unlock()
 	if exists && stream != nil && choice.streamSession != "" {
-		warming, cancel := context.WithTimeout(ctx, 6*time.Second)
+		warming, cancel := context.WithTimeout(ctx, 20*time.Second)
 		plan.PrefetchedBytes = stream.nativePrefetch(warming, choice.streamSession, plan.URL, input.Quality)
 		cancel()
 	}
@@ -71,6 +71,50 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 			return false
 		}
 		playlist := strings.Contains(asset.contentType, "mpegurl")
+		if len(session.cencKey) == 16 && !playlist {
+			session.cencMu.Lock()
+			session.mu.Lock()
+			latest, ok := session.assets[id]
+			session.mu.Unlock()
+			if ok && len(latest.data) > 0 {
+				session.cencMu.Unlock()
+				return true
+			}
+			requests++
+			req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, asset.address, nil)
+			if reqErr != nil {
+				session.cencMu.Unlock()
+				return false
+			}
+			req.Header.Set("User-Agent", userAgent)
+			req.Header.Set("Referer", session.referer)
+			resp, respErr := stream.nativeRequest(req)
+			if respErr != nil {
+				session.cencMu.Unlock()
+				return false
+			}
+			const maxCencPreload = 48 << 20
+			rawBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxCencPreload+1))
+			resp.Body.Close()
+			if readErr != nil || len(rawBytes) == 0 || len(rawBytes) > maxCencPreload ||
+				(resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent) {
+				session.cencMu.Unlock()
+				return false
+			}
+			decBytes, decErr := decryptCENCMp4(rawBytes, session.cencKey)
+			if decErr != nil {
+				session.cencMu.Unlock()
+				return false
+			}
+			asset.data = decBytes
+			asset.total = int64(len(decBytes))
+			asset.contentType = "video/mp4"
+			session.mu.Lock()
+			session.assets[id] = asset
+			session.mu.Unlock()
+			session.cencMu.Unlock()
+			return true
+		}
 		if len(asset.data) == 0 {
 			requests++
 			request, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.address, nil)

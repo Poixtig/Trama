@@ -105,16 +105,18 @@ fun EpisodeGroupedGrid(
             contentPadding = PaddingValues(top = 6.dp, bottom = 18.dp, start = 4.dp, end = 4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            val currentInSlice = currentIndex in startIdx until endIdx
             itemsIndexed(visibleSlice) { localIdx, episode ->
                 val absoluteIdx = startIdx + localIdx
                 val isCurrent = absoluteIdx == currentIndex
+                val isFocusTarget = if (currentInSlice) isCurrent else (localIdx == 0)
                 var focused by remember { mutableIntStateOf(0) }
                 val isFirstColumn = (localIdx % columns) == 0
                 Box(
                     modifier = Modifier
                         .height(44.dp)
                         .then(
-                            if (localIdx == 0 && firstItemFocusRequester != null) {
+                            if (isFocusTarget && firstItemFocusRequester != null) {
                                 Modifier.focusRequester(firstItemFocusRequester)
                             } else {
                                 Modifier

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"sort"
 )
 
 type cencTrackInfo struct {
@@ -734,6 +735,200 @@ func decryptSampleListAt(data []byte, samples []cencSampleRange, fileOffset uint
 }
 
 
+type cencScheduledSample struct {
+	offset uint64
+	size   uint32
+	entry  cencSampleEntry
+}
+
+func decryptSingleSample(sampleBytes []byte, entry cencSampleEntry, block cipher.Block) {
+	stream := cipher.NewCTR(block, entry.iv[:])
+	if len(entry.subsamples) == 0 {
+		stream.XORKeyStream(sampleBytes, sampleBytes)
+		return
+	}
+	pos := 0
+	for _, sub := range entry.subsamples {
+		pos += int(sub.clear)
+		if pos >= len(sampleBytes) {
+			break
+		}
+		encEnd := pos + int(sub.enc)
+		if encEnd > len(sampleBytes) {
+			encEnd = len(sampleBytes)
+		}
+		if encEnd > pos {
+			stream.XORKeyStream(sampleBytes[pos:encEnd], sampleBytes[pos:encEnd])
+		}
+		pos = encEnd
+	}
+}
+
+func readMP4BoxHeader(r io.Reader) (string, []byte, uint64, bool, error) {
+	var hdr [8]byte
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		return "", nil, 0, false, err
+	}
+	size32 := binary.BigEndian.Uint32(hdr[0:4])
+	boxType := string(hdr[4:8])
+	if size32 == 0 {
+		return boxType, append([]byte(nil), hdr[:]...), 0, true, nil
+	}
+	if size32 == 1 {
+		var ext [8]byte
+		if _, err := io.ReadFull(r, ext[:]); err != nil {
+			return "", nil, 0, false, err
+		}
+		boxSize := binary.BigEndian.Uint64(ext[:])
+		if boxSize < 16 || boxSize > 256<<20 {
+			return "", nil, 0, false, errors.New("invalid MP4 box size")
+		}
+		fullHdr := make([]byte, 16)
+		copy(fullHdr[:8], hdr[:])
+		copy(fullHdr[8:], ext[:])
+		return boxType, fullHdr, boxSize - 16, false, nil
+	}
+	if size32 < 8 {
+		return "", nil, 0, false, errors.New("invalid MP4 box size")
+	}
+	return boxType, append([]byte(nil), hdr[:]...), uint64(size32 - 8), false, nil
+}
+
+// prepareNonFragMoovForStreaming unprotects a non-fragmented moov in-place and extracts
+// all encrypted sample schedules if their CENC auxiliary data lives inside moov.
+func prepareNonFragMoovForStreaming(moov []byte, hdrLen int, moovFileStart uint64) ([]cencScheduledSample, bool) {
+	var scheduled []cencScheduledSample
+	for _, child := range iterMP4Boxes(moov, hdrLen, len(moov)) {
+		if child.boxType == "pssh" {
+			setMP4BoxType(moov, child, "free")
+			continue
+		}
+		if child.boxType != "trak" {
+			continue
+		}
+		var mdiaBox mp4Box
+		var trakSenc, trakSaiz, trakSaio *mp4Box
+		for _, tc := range iterMP4Boxes(moov, child.payloadStart, child.end) {
+			switch tc.boxType {
+			case "mdia":
+				mdiaBox = tc
+			case "senc":
+				b := tc
+				trakSenc = &b
+			case "saiz":
+				b := tc
+				trakSaiz = &b
+			case "saio":
+				b := tc
+				trakSaio = &b
+			}
+		}
+		if mdiaBox.end == 0 {
+			continue
+		}
+		var minfBox, stblBox mp4Box
+		for _, mc := range iterMP4Boxes(moov, mdiaBox.payloadStart, mdiaBox.end) {
+			if mc.boxType == "minf" {
+				minfBox = mc
+				break
+			}
+		}
+		if minfBox.end == 0 {
+			continue
+		}
+		for _, sc := range iterMP4Boxes(moov, minfBox.payloadStart, minfBox.end) {
+			if sc.boxType == "stbl" {
+				stblBox = sc
+				break
+			}
+		}
+		if stblBox.end == 0 {
+			continue
+		}
+
+		info := &cencTrackInfo{perSampleIVSize: 8}
+		var stszBox, stscBox, stcoBox, co64Box, stblSenc, stblSaiz, stblSaio *mp4Box
+		for _, sb := range iterMP4Boxes(moov, stblBox.payloadStart, stblBox.end) {
+			switch sb.boxType {
+			case "stsd":
+				processCENCStsd(moov, sb, info)
+			case "stsz":
+				b := sb
+				stszBox = &b
+			case "stsc":
+				b := sb
+				stscBox = &b
+			case "stco":
+				b := sb
+				stcoBox = &b
+			case "co64":
+				b := sb
+				co64Box = &b
+			case "senc":
+				b := sb
+				stblSenc = &b
+			case "saiz":
+				b := sb
+				stblSaiz = &b
+			case "saio":
+				b := sb
+				stblSaio = &b
+			}
+		}
+		sencBox := stblSenc
+		if sencBox == nil {
+			sencBox = trakSenc
+		}
+		saizBox := stblSaiz
+		if saizBox == nil {
+			saizBox = trakSaiz
+		}
+		saioBox := stblSaio
+		if saioBox == nil {
+			saioBox = trakSaio
+		}
+
+		if info.wasEncrypted && stszBox != nil && stscBox != nil && (stcoBox != nil || co64Box != nil) {
+			samples := parseNonFragSamples(moov, stszBox, stscBox, stcoBox, co64Box)
+			var entries []cencSampleEntry
+			if sencBox != nil {
+				entries = parseSencBox(moov, *sencBox, info.perSampleIVSize, info.constantIV)
+			} else if saizBox != nil && saioBox != nil {
+				entries = parseSaizSaioEntriesAt(moov, *saizBox, *saioBox, moovFileStart, info.perSampleIVSize, info.constantIV)
+			}
+			if len(samples) > 0 && len(entries) == 0 {
+				// Auxiliary info lives outside moov (e.g. inside mdat) -> fall back to full buffer
+				return nil, false
+			}
+			n := len(samples)
+			if len(entries) < n {
+				n = len(entries)
+			}
+			for i := 0; i < n; i++ {
+				if samples[i].size > 0 {
+					scheduled = append(scheduled, cencScheduledSample{
+						offset: samples[i].offset,
+						size:   samples[i].size,
+						entry:  entries[i],
+					})
+				}
+			}
+		}
+
+		if sencBox != nil {
+			setMP4BoxType(moov, *sencBox, "free")
+		}
+		if saizBox != nil {
+			setMP4BoxType(moov, *saizBox, "free")
+		}
+		if saioBox != nil {
+			setMP4BoxType(moov, *saioBox, "free")
+		}
+	}
+	sort.Slice(scheduled, func(i, j int) bool { return scheduled[i].offset < scheduled[j].offset })
+	return scheduled, true
+}
+
 func readMP4Box(r io.Reader) (string, []byte, int, error) {
 	var hdr [8]byte
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
@@ -790,9 +985,10 @@ func moovHasMvex(moov []byte, hdrLen int) bool {
 	return false
 }
 
-// streamDecryptCENCMp4 decrypts a fragmented ISO BMFF CENC (AES-128-CTR) stream box-by-box,
-// invoking onChunk immediately after moov and each moof+mdat fragment so playback starts on the first ~300KB.
-// Falls back seamlessly to full-buffer decryptCENCMp4 for non-fragmented MP4s.
+// streamDecryptCENCMp4 decrypts both fragmented (moov+mvex+moof/mdat) and non-fragmented faststart
+// (ftyp+moov+mdat) ISO BMFF CENC (AES-128-CTR) streams on the fly, invoking onChunk immediately after
+// moov and every ~128KB of decrypted media so playback starts in milliseconds.
+// Falls back to full-buffer decryptCENCMp4 only when mdat precedes moov or aux info lives outside moov.
 func streamDecryptCENCMp4(r io.Reader, key []byte, onChunk func([]byte) error) ([]byte, error) {
 	if len(key) != aes.BlockSize {
 		return nil, errors.New("invalid CENC AES-128 key length")
@@ -803,9 +999,13 @@ func streamDecryptCENCMp4(r io.Reader, key []byte, onChunk func([]byte) error) (
 	}
 
 	tracks := map[uint32]*cencTrackInfo{}
+	var nonFragSamples []cencScheduledSample
+	nonFragIdx := 0
 	var fullBuf bytes.Buffer
 	var pendingPrefix [][]byte
+	pendingPrefixLen := uint64(0)
 	seenMoov := false
+	isNonFragStreaming := false
 
 	emit := func(chunk []byte) error {
 		if len(chunk) == 0 {
@@ -840,14 +1040,147 @@ func streamDecryptCENCMp4(r io.Reader, key []byte, onChunk func([]byte) error) (
 		return dec, nil
 	}
 
+	readPayload := func(hdr []byte, payloadLen uint64, toEOF bool) ([]byte, error) {
+		if toEOF {
+			rest, err := io.ReadAll(io.LimitReader(r, 256<<20))
+			if err != nil {
+				return nil, err
+			}
+			raw := make([]byte, len(hdr)+len(rest))
+			copy(raw, hdr)
+			copy(raw[len(hdr):], rest)
+			return raw, nil
+		}
+		raw := make([]byte, len(hdr)+int(payloadLen))
+		copy(raw, hdr)
+		if payloadLen > 0 {
+			if _, err := io.ReadFull(r, raw[len(hdr):]); err != nil {
+				return nil, err
+			}
+		}
+		return raw, nil
+	}
+
 	for {
-		boxType, raw, hdrLen, err := readMP4Box(r)
+		boxType, hdr, payloadLen, toEOF, err := readMP4BoxHeader(r)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
 			return nil, err
 		}
+
+		// Stream non-fragmented mdat directly without buffering the whole file in memory
+		if boxType == "mdat" && seenMoov && isNonFragStreaming {
+			if err := emit(hdr); err != nil {
+				return nil, err
+			}
+			var mdatReader io.Reader = r
+			var mdatEnd uint64
+			if !toEOF {
+				mdatReader = io.LimitReader(r, int64(payloadLen))
+				mdatEnd = uint64(fullBuf.Len()) + payloadLen
+			}
+			const flushThreshold = 128 << 10
+			var outChunk bytes.Buffer
+			flushOut := func() error {
+				if outChunk.Len() == 0 {
+					return nil
+				}
+				err := emit(outChunk.Bytes())
+				outChunk.Reset()
+				return err
+			}
+			copyGap := func(gap uint64) error {
+				buf := make([]byte, 32<<10)
+				for gap > 0 {
+					n := int(gap)
+					if n > len(buf) {
+						n = len(buf)
+					}
+					nr, rErr := io.ReadFull(mdatReader, buf[:n])
+					if nr > 0 {
+						outChunk.Write(buf[:nr])
+						gap -= uint64(nr)
+						if outChunk.Len() >= flushThreshold {
+							if err := flushOut(); err != nil {
+								return err
+							}
+						}
+					}
+					if rErr != nil {
+						return rErr
+					}
+				}
+				return nil
+			}
+			for nonFragIdx < len(nonFragSamples) {
+				s := nonFragSamples[nonFragIdx]
+				curPos := uint64(fullBuf.Len() + outChunk.Len())
+				if !toEOF && s.offset >= mdatEnd {
+					break
+				}
+				if s.offset < curPos {
+					nonFragIdx++
+					continue
+				}
+				if s.offset > curPos {
+					if err := copyGap(s.offset - curPos); err != nil {
+						if errors.Is(err, io.EOF) {
+							break
+						}
+						return nil, err
+					}
+				}
+				sampleBuf := make([]byte, int(s.size))
+				if _, rErr := io.ReadFull(mdatReader, sampleBuf); rErr != nil {
+					return nil, rErr
+				}
+				decryptSingleSample(sampleBuf, s.entry, block)
+				outChunk.Write(sampleBuf)
+				nonFragIdx++
+				if outChunk.Len() >= flushThreshold {
+					if err := flushOut(); err != nil {
+						return nil, err
+					}
+				}
+			}
+			if err := flushOut(); err != nil {
+				return nil, err
+			}
+			// Stream any trailing bytes of mdat
+			tailBuf := make([]byte, 64<<10)
+			for {
+				nr, rErr := mdatReader.Read(tailBuf)
+				if nr > 0 {
+					if err := emit(tailBuf[:nr]); err != nil {
+						return nil, err
+					}
+				}
+				if rErr != nil {
+					if errors.Is(rErr, io.EOF) {
+						break
+					}
+					return nil, rErr
+				}
+			}
+			continue
+		}
+
+		// If mdat arrives before moov, fall back to full-buffer decrypt
+		if boxType == "mdat" && !seenMoov {
+			raw, pErr := readPayload(hdr, payloadLen, toEOF)
+			if pErr != nil {
+				return nil, pErr
+			}
+			return fallbackFull(raw)
+		}
+
+		raw, pErr := readPayload(hdr, payloadLen, toEOF)
+		if pErr != nil {
+			return nil, pErr
+		}
+		hdrLen := len(hdr)
 
 		switch boxType {
 		case "pssh":
@@ -858,11 +1191,29 @@ func streamDecryptCENCMp4(r io.Reader, key []byte, onChunk func([]byte) error) (
 				}
 			} else {
 				pendingPrefix = append(pendingPrefix, raw)
+				pendingPrefixLen += uint64(len(raw))
 			}
 
 		case "moov":
 			if !seenMoov && !moovHasMvex(raw, hdrLen) {
-				return fallbackFull(raw)
+				moovCopy := append([]byte(nil), raw...)
+				scheduled, ok := prepareNonFragMoovForStreaming(moovCopy, hdrLen, pendingPrefixLen)
+				if !ok {
+					return fallbackFull(raw)
+				}
+				nonFragSamples = scheduled
+				isNonFragStreaming = true
+				seenMoov = true
+				for _, p := range pendingPrefix {
+					if err := emit(p); err != nil {
+						return nil, err
+					}
+				}
+				pendingPrefix = nil
+				if err := emit(moovCopy); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			if err := processCENCMoov(raw, mp4Box{start: 0, payloadStart: hdrLen, end: len(raw), boxType: "moov"}, tracks, block); err != nil {
 				return nil, err
@@ -910,14 +1261,6 @@ func streamDecryptCENCMp4(r io.Reader, key []byte, onChunk func([]byte) error) (
 				return nil, err
 			}
 
-		case "mdat":
-			if !seenMoov {
-				return fallbackFull(raw)
-			}
-			if err := emit(raw); err != nil {
-				return nil, err
-			}
-
 		default:
 			if seenMoov {
 				if err := emit(raw); err != nil {
@@ -925,6 +1268,7 @@ func streamDecryptCENCMp4(r io.Reader, key []byte, onChunk func([]byte) error) (
 				}
 			} else {
 				pendingPrefix = append(pendingPrefix, raw)
+				pendingPrefixLen += uint64(len(raw))
 			}
 		}
 	}

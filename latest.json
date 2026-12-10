@@ -1,7 +1,7 @@
 {
-  "versionCode": 11,
-  "versionName": "1.0.10",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.10/Trama-v1.0.10-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.10/Trama-v1.0.10-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.10（起播提速与沉浸交互升级）：\n1. 升级 Go CENC 解密流为逐片段流式边下边解（首帧即播）+ 后台预注册播放设备身份池，大幅缩短进剧与换集加载等待；\n2. 修复榜单 3 集试看占位污染详情缓存导致部分剧集仅显示 3 集的问题，并自动按版本隔离旧缓存；\n3. 修复播放器底部状态栏长驻不隐藏的问题，新增「返回键先隐藏进度条（沉浸观影）」开关、双击返回确认提示及丝滑进出动效；\n4. 优化诊断日志机制：版本升级自动归档历史版本日志（保留近 3 版崩溃摘要），当前版本日志保持纯净。"
+  "versionCode": 12,
+  "versionName": "1.0.11",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.11/Trama-v1.0.11-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.11/Trama-v1.0.11-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.11（下一集预载秒播与菜单选集修复）：\n1. 真正接通下一集视频预载：播放就绪 1 秒后自动在后台预下载并解密下一集完整片源，切集与自动连播零等待秒播，并在状态栏显示「下一集已预载」；\n2. 升级非分段 Faststart CENC MP4 支持流式边下边解，首次进剧与跨集跳转同样首帧即播；\n3. 修复遥控器菜单键按下展开、松手立即关闭的选集抽屉失效问题，兼容菜单/设置/信息等多键位，展开后自动聚焦当前正在播放的集数。"
 }

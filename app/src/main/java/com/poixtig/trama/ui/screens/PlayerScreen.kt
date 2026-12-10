@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -91,6 +92,7 @@ fun PlayerScreen(
     val state by controller.state.collectAsState()
     val settings by container.libraryStore.settings.collectAsState()
     val focusRequester = remember { FocusRequester() }
+    val drawerFocusRequester = remember { FocusRequester() }
     var showExitHint by remember { mutableStateOf(false) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
@@ -130,7 +132,10 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(state.showEpisodeDrawer) {
-        if (!state.showEpisodeDrawer) {
+        if (state.showEpisodeDrawer) {
+            delay(80L)
+            runCatching { drawerFocusRequester.requestFocus() }
+        } else {
             runCatching { focusRequester.requestFocus() }
         }
     }
@@ -200,14 +205,16 @@ fun PlayerScreen(
                         .padding(horizontal = 28.dp, vertical = 20.dp)
                 ) {
                     CircularProgressIndicator(color = TramaPalette.PureWhite)
-                    if (state.isLoading) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "正在解析第 ${state.currentEpisode?.number ?: (state.currentIndex + 1)} 集...",
-                            color = TramaPalette.TextPrimary,
-                            fontSize = 15.sp
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (state.isLoading) {
+                            "正在加载第 ${state.currentEpisode?.number ?: (state.currentIndex + 1)} 集..."
+                        } else {
+                            "正在缓冲视频..."
+                        },
+                        color = TramaPalette.TextPrimary,
+                        fontSize = 15.sp
+                    )
                 }
             }
         }
@@ -316,8 +323,9 @@ fun PlayerScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(420.dp)
+                    .width(440.dp)
                     .fillMaxHeight()
+                    .focusGroup()
                     .tramaLiquidGlassPanel(shape = RoundedCornerShape(24.dp), elevated = true)
                     .padding(24.dp)
             ) {
@@ -332,6 +340,7 @@ fun PlayerScreen(
                     currentIndex = state.currentIndex,
                     columns = 5,
                     onSelectIndex = { controller.selectEpisode(it) },
+                    firstItemFocusRequester = drawerFocusRequester,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -368,6 +377,7 @@ private fun PlayerHudCapsule(
                     "第 $epNum / ${state.episodes.size} 集",
                     "${state.speed}x",
                     state.routeLabel,
+                    if (state.preloadedNext) "下一集已预载" else "",
                     if (!state.isPlaying && !state.isLoading) "已暂停" else ""
                 ).filter { it.isNotBlank() }.joinToString(" · ")
                 Text(
