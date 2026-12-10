@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "1.0.12",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.12/Trama-v1.0.12-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.12/Trama-v1.0.12-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.12（纯粹沉浸观影、历史长按删除与流畅度优化）：\n1. 沉浸式播放升级：点开视频、上下切集与自动连播均不再弹出底部信息栏，仅在用户主动暂停、快进退或按菜单键时呼出，按菜单键同时联动展示选集抽屉与信息栏；\n2. 「追剧 → 观看历史」新增遥控器长按确认键删除单条观看记录及液态玻璃确认弹窗；\n3. 优化起播缓冲阈值（400ms 首帧起播）、提前预载触发（600ms）、修复预载字节统计与海报卡片 GPU 渲染缩放，全面提升 120Hz 电视滑动与切集流畅度。"
+  "versionCode": 14,
+  "versionName": "1.0.13",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.13/Trama-v1.0.13-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.13/Trama-v1.0.13-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.13（Go 核心解耦 + GPU 渲染与协程生命周期优化）：\n1. Go 核心解耦：将 core-go/core/cenc_decrypt.go 拆分为 mp4_box.go、cenc_sample.go 与 cenc_decrypt.go 三个职责清晰的独立模块；\n2. 性能与内存优化：TramaGlass 焦点缩放切换为 GPU graphicsLayer 渲染，消除按钮与卡片焦点切换时的布局重算；\n3. 稳定性提升：PlaybackController 释放链路收敛至结构化 NonCancellable 协程，杜绝非托管协程泄漏。"
 }

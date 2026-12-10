@@ -392,7 +392,7 @@ class PlaybackController(
         hudAutoHideJob?.cancel()
         player.removeListener(playerListener)
         player.release()
-        CoroutineScope(Dispatchers.IO).launch {
+        scope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
             repository.cancelPlayback()
             if (session.isNotEmpty()) repository.releaseSession(session)
             if (preSession.isNotEmpty() && preSession != session) repository.releaseSession(preSession)
