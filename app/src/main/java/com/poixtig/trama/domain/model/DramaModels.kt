@@ -122,5 +122,6 @@ data class AppSettings(
     val autoPlayNext: Boolean = true,
     val ambientBackdrop: Boolean = true,
     val reduceTransparency: Boolean = false,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val backHidesHudFirst: Boolean = true
 )

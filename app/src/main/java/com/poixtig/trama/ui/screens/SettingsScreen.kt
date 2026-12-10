@@ -111,6 +111,14 @@ fun SettingsScreen(
         )
 
         SettingActionRow(
+            title = "返回键先隐藏进度条（沉浸观影）",
+            value = if (settings.backHidesHudFirst) "已开启（先隐藏再确认退出）" else "已关闭（直接双击确认退出）",
+            onClick = {
+                container.libraryStore.updateSettings { it.copy(backHidesHudFirst = !it.backHidesHudFirst) }
+            }
+        )
+
+        SettingActionRow(
             title = "降低透明度（无障碍高对比）",
             value = if (settings.reduceTransparency) "已开启（纯色模式）" else "关闭（液态玻璃）",
             onClick = {

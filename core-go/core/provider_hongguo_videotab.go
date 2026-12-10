@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -174,14 +175,65 @@ type hongguoPlaybackIdentityInfo struct {
 	cdid      string
 }
 
-// hongguoFreshPlaybackIdentity 每次取流注册全新匿名身份（复用会被上游判重）。
-func (d *Downloader) hongguoFreshPlaybackIdentity(ctx context.Context) (hongguoPlaybackIdentityInfo, error) {
-	resetHongguoPlaybackIdentity()
-	deviceID, installID, err := d.hongguoPlaybackIdentity(ctx)
-	if err != nil {
-		return hongguoPlaybackIdentityInfo{}, err
+var (
+	hongguoIdentityPoolMu      sync.Mutex
+	hongguoIdentityPool        = make(chan hongguoPlaybackIdentityInfo, 3)
+	hongguoIdentityPoolWarming bool
+)
+
+// warmHongguoPlaybackIdentityPool 后台预注册最多 3 个匿名身份，消除详情/起播关键路径上的注册 RTT。
+func (d *Downloader) warmHongguoPlaybackIdentityPool() {
+	hongguoIdentityPoolMu.Lock()
+	if hongguoIdentityPoolWarming || len(hongguoIdentityPool) >= 3 {
+		hongguoIdentityPoolMu.Unlock()
+		return
 	}
-	return hongguoPlaybackIdentityInfo{deviceID: deviceID, installID: installID, cdid: hongguoPlaybackCDID()}, nil
+	hongguoIdentityPoolWarming = true
+	hongguoIdentityPoolMu.Unlock()
+
+	go func() {
+		defer func() {
+			hongguoIdentityPoolMu.Lock()
+			hongguoIdentityPoolWarming = false
+			hongguoIdentityPoolMu.Unlock()
+		}()
+		for len(hongguoIdentityPool) < 3 {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			deviceID, installID, cdid, err := d.registerHongguoPlaybackDevice(ctx)
+			cancel()
+			if err != nil {
+				return
+			}
+			info := hongguoPlaybackIdentityInfo{deviceID: deviceID, installID: installID, cdid: cdid}
+			select {
+			case hongguoIdentityPool <- info:
+			default:
+				return
+			}
+		}
+	}()
+}
+
+// hongguoFreshPlaybackIdentity 优先从后台预注册池零延迟获取匿名身份，用完自动异步补货。
+func (d *Downloader) hongguoFreshPlaybackIdentity(ctx context.Context) (hongguoPlaybackIdentityInfo, error) {
+	select {
+	case info := <-hongguoIdentityPool:
+		d.warmHongguoPlaybackIdentityPool()
+		return info, nil
+	default:
+	}
+	deviceID, installID, cdid, err := d.registerHongguoPlaybackDevice(ctx)
+	if err != nil {
+		resetHongguoPlaybackIdentity()
+		dID, iID, fallbackErr := d.hongguoPlaybackIdentity(ctx)
+		if fallbackErr != nil {
+			return hongguoPlaybackIdentityInfo{}, err
+		}
+		d.warmHongguoPlaybackIdentityPool()
+		return hongguoPlaybackIdentityInfo{deviceID: dID, installID: iID, cdid: hongguoPlaybackCDID()}, nil
+	}
+	d.warmHongguoPlaybackIdentityPool()
+	return hongguoPlaybackIdentityInfo{deviceID: deviceID, installID: installID, cdid: cdid}, nil
 }
 
 // hongguoPyEncode 按 python urllib.parse.quote 的兜底规则编码：

@@ -2,7 +2,14 @@ package com.poixtig.trama.ui.screens
 
 import android.view.ViewGroup
 import androidx.annotation.OptIn
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -30,7 +37,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -77,10 +88,42 @@ fun PlayerScreen(
     val controller = remember(drama.id, initialIndex) {
         container.createPlaybackController(drama, episodes, initialIndex)
     }
-    val keyHandler = remember(controller) { PlayerKeyHandler(controller, onExit) }
     val state by controller.state.collectAsState()
     val settings by container.libraryStore.settings.collectAsState()
     val focusRequester = remember { FocusRequester() }
+    var showExitHint by remember { mutableStateOf(false) }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    val handleBack = remember(controller, onExit) {
+        {
+            val cur = controller.state.value
+            val curSettings = container.libraryStore.settings.value
+            when {
+                cur.showEpisodeDrawer -> controller.setEpisodeDrawerVisible(false)
+                curSettings.backHidesHudFirst && cur.showHud -> controller.hideHud()
+                cur.errorMessage != null -> onExit()
+                else -> {
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackPressMs < 2_200L) {
+                        onExit()
+                    } else {
+                        lastBackPressMs = now
+                        showExitHint = true
+                    }
+                }
+            }
+        }
+    }
+    val keyHandler = remember(controller, handleBack) { PlayerKeyHandler(controller, handleBack) }
+
+    BackHandler(enabled = true) { handleBack() }
+
+    LaunchedEffect(showExitHint) {
+        if (showExitHint) {
+            delay(2_200L)
+            showExitHint = false
+        }
+    }
 
     DisposableEffect(controller) {
         onDispose { controller.release() }
@@ -224,8 +267,10 @@ fun PlayerScreen(
         // Floating Liquid Glass HUD (subscribes to progress flow independently)
         AnimatedVisibility(
             visible = state.showHud && !state.showEpisodeDrawer,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 36.dp, vertical = 24.dp)
@@ -234,6 +279,31 @@ fun PlayerScreen(
                 state = state,
                 progressFlow = controller.progress
             )
+        }
+
+        AnimatedVisibility(
+            visible = showExitHint,
+            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 0.92f) +
+                slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 3 },
+            exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                scaleOut(tween(150, easing = FastOutSlowInEasing), targetScale = 0.92f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 44.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(24.dp), elevated = true)
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = "再按一次返回键退出播放",
+                    color = TramaPalette.PureWhite,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp
+                )
+            }
         }
 
         AnimatedVisibility(

@@ -62,6 +62,9 @@ object TramaDiagnostics {
     private var logFile: File? = null
 
     @Volatile
+    private var logDir: File? = null
+
+    @Volatile
     private var initialized = false
 
     fun install(context: Context) {
@@ -70,9 +73,11 @@ object TramaDiagnostics {
             if (initialized) return
             val dir = File(context.applicationContext.filesDir, "logs")
             if (!dir.exists()) dir.mkdirs()
+            logDir = dir
             val file = File(dir, "trama_diagnostics.log")
             logFile = file
 
+            rotateLogsIfVersionChanged(dir, file)
             loadPreviousEntries(file)
             installCrashHandler()
             initialized = true
@@ -150,6 +155,12 @@ object TramaDiagnostics {
                 }
             }
             appendLine()
+            val archivedCrashes = readArchivedCrashSummaries()
+            if (archivedCrashes.isNotEmpty()) {
+                appendLine("-------------------- [历史版本崩溃摘要 (${archivedCrashes.size})] --------------------")
+                archivedCrashes.forEach { appendLine(it) }
+                appendLine()
+            }
 
             appendLine("-------------------- [2. 完整运行日志 (${snapshot.size} 条，按时间倒序)] --------------------")
             if (snapshot.isEmpty()) {
@@ -188,6 +199,61 @@ object TramaDiagnostics {
             _entries.value = buffer.toList()
             appendToDisk(entry)
         }
+    }
+
+
+    private fun rotateLogsIfVersionChanged(dir: File, currentLog: File) {
+        runCatching {
+            val metaFile = File(dir, "version.meta")
+            val saved = if (metaFile.exists()) metaFile.readText().trim() else ""
+            val parts = saved.split("|", limit = 2)
+            var oldCode = parts.getOrNull(0)?.toIntOrNull()
+            var oldName = parts.getOrNull(1).orEmpty()
+
+            if (oldCode == null && currentLog.exists() && currentLog.length() > 0L) {
+                val head = currentLog.bufferedReader().use { it.readLine().orEmpty() }
+                val m = Regex("Trama v([^\\s]+) \\((\\d+)\\)").find(head)
+                if (m != null) {
+                    oldName = m.groupValues[1]
+                    oldCode = m.groupValues[2].toIntOrNull()
+                }
+            }
+
+            if (oldCode != null && oldCode != BuildConfig.VERSION_CODE && currentLog.exists() && currentLog.length() > 0L) {
+                val safeVer = oldName.ifBlank { "unknown" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val archive = File(dir, "archive_v${safeVer}_c${oldCode}.log")
+                currentLog.copyTo(archive, overwrite = true)
+                currentLog.writeText("")
+                pruneOldArchives(dir, keepCount = 3)
+            }
+            metaFile.writeText("${BuildConfig.VERSION_CODE}|${BuildConfig.VERSION_NAME}")
+        }
+    }
+
+    private fun pruneOldArchives(dir: File, keepCount: Int) {
+        val archives = dir.listFiles { f -> f.isFile && f.name.startsWith("archive_") && f.name.endsWith(".log") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+        archives.drop(keepCount).forEach { runCatching { it.delete() } }
+    }
+
+    private fun readArchivedCrashSummaries(): List<String> {
+        val dir = logDir ?: return emptyList()
+        val archives = dir.listFiles { f -> f.isFile && f.name.startsWith("archive_") && f.name.endsWith(".log") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return emptyList()
+        val out = mutableListOf<String>()
+        for (arch in archives) {
+            runCatching {
+                val blocks = arch.readText().split("\n---\n")
+                for (block in blocks) {
+                    if (block.contains("[CRASH]")) {
+                        out.add("[${arch.name}] " + block.trim().lines().take(6).joinToString(" | "))
+                    }
+                }
+            }
+        }
+        return out
     }
 
     private fun appendToDisk(entry: DiagnosticEntry) {

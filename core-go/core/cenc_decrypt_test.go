@@ -106,3 +106,72 @@ func TestDecryptCENCMp4Fragmented(t *testing.T) {
 		t.Fatalf("decrypted sample mismatch:\n got: %q\nwant: %q", gotSample, plainSample)
 	}
 }
+
+func TestStreamDecryptCENCMp4Fragmented(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iv8 := []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	var iv16 [16]byte
+	copy(iv16[:], iv8)
+
+	plainSample := []byte("CLEAR_HDR_000000SECRET_NAL_PAYLOAD_DATA_12345678")
+	encryptedSample := append([]byte(nil), plainSample...)
+	cipher.NewCTR(block, iv16[:]).XORKeyStream(encryptedSample[16:], encryptedSample[16:])
+
+	tkhdPayload := make([]byte, 20)
+	binary.BigEndian.PutUint32(tkhdPayload[12:16], 1)
+	tkhd := makeTestBox("tkhd", tkhdPayload)
+	tencPayload := make([]byte, 20)
+	tencPayload[2] = 1
+	tencPayload[3] = 8
+	tenc := makeTestFullBox("tenc", 0, 0, tencPayload)
+	sinf := makeTestBox("sinf", append(makeTestBox("frma", []byte("avc1")), makeTestBox("schi", tenc)...))
+	encv := makeTestBox("encv", append(make([]byte, 78), sinf...))
+	stsdPayload := make([]byte, 4)
+	binary.BigEndian.PutUint32(stsdPayload, 1)
+	stsd := makeTestFullBox("stsd", 0, 0, append(stsdPayload, encv...))
+	trak := makeTestBox("trak", append(tkhd, makeTestBox("mdia", makeTestBox("minf", makeTestBox("stbl", stsd)))...))
+	mvex := makeTestBox("mvex", make([]byte, 8))
+	moov := makeTestBox("moov", append(trak, mvex...))
+
+	tfhd := makeTestFullBox("tfhd", 0, 0x020000, []byte{0, 0, 0, 1})
+	var sencBuf bytes.Buffer
+	sencCount := make([]byte, 4)
+	binary.BigEndian.PutUint32(sencCount, 1)
+	sencBuf.Write(sencCount)
+	sencBuf.Write(iv8)
+	_ = binary.Write(&sencBuf, binary.BigEndian, uint16(1))
+	_ = binary.Write(&sencBuf, binary.BigEndian, uint16(16))
+	_ = binary.Write(&sencBuf, binary.BigEndian, uint32(len(plainSample)-16))
+	senc := makeTestFullBox("senc", 0, 0x000002, sencBuf.Bytes())
+
+	trunPayload := make([]byte, 12)
+	binary.BigEndian.PutUint32(trunPayload[0:4], 1)
+	binary.BigEndian.PutUint32(trunPayload[8:12], uint32(len(plainSample)))
+	trunStub := makeTestFullBox("trun", 0, 0x000201, trunPayload)
+	moofSize := 8 + len(makeTestBox("traf", append(append(tfhd, trunStub...), senc...)))
+	binary.BigEndian.PutUint32(trunPayload[4:8], uint32(moofSize+8))
+	trun := makeTestFullBox("trun", 0, 0x000201, trunPayload)
+	moof := makeTestBox("moof", makeTestBox("traf", append(append(tfhd, trun...), senc...)))
+	mdat := makeTestBox("mdat", encryptedSample)
+
+	mp4 := append(append([]byte{}, moov...), append(moof, mdat...)...)
+	var chunks [][]byte
+	out, err := streamDecryptCENCMp4(bytes.NewReader(mp4), key, func(chunk []byte) error {
+		chunks = append(chunks, append([]byte(nil), chunk...))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chunks) < 2 {
+		t.Fatalf("expected >= 2 streamed chunks (moov + moof/mdat), got %d", len(chunks))
+	}
+	gotSample := out[len(moov)+len(moof)+8:]
+	if !bytes.Equal(gotSample, plainSample) {
+		t.Fatalf("stream decrypted sample mismatch")
+	}
+}

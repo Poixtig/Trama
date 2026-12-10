@@ -316,8 +316,8 @@ fun TramaApp(
 
                 AnimatedVisibility(
                     visible = route is TramaRoute.Player,
-                    enter = fadeIn(tween(if (reduceMotion) 80 else 220)),
-                    exit = fadeOut(tween(if (reduceMotion) 60 else 180))
+                    enter = enterTransition,
+                    exit = exitTransition
                 ) {
                     lastPlayer?.let { current ->
                         Box(

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -62,6 +63,7 @@ func newNativeStreamServer(d *Downloader) (*nativeStreamServer, error) {
 		return nil, errors.New("无法初始化本机播放器")
 	}
 	stream := &nativeStreamServer{downloader: d, address: "http://" + listener.Addr().String(), sessions: map[string]*nativeStreamSession{}}
+	d.warmHongguoPlaybackIdentityPool()
 	server := &http.Server{Handler: http.HandlerFunc(stream.nativeServe), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	stream.server = server
 	go func() { _ = server.Serve(listener) }()
@@ -270,6 +272,28 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		return
 	}
 	if len(session.cencKey) == 16 && !strings.Contains(asset.contentType, "mpegurl") {
+		if request.Method == http.MethodHead {
+			headReq, reqErr := http.NewRequestWithContext(ctx, http.MethodHead, asset.address, nil)
+			if reqErr == nil {
+				headReq.Header.Set("User-Agent", userAgent)
+				headReq.Header.Set("Referer", session.referer)
+				if headResp, err := stream.nativeRequest(headReq); err == nil {
+					headResp.Body.Close()
+					writer.Header().Set("Content-Type", "video/mp4")
+					writer.Header().Set("Accept-Ranges", "bytes")
+					if headResp.ContentLength > 0 {
+						writer.Header().Set("Content-Length", fmt.Sprintf("%d", headResp.ContentLength))
+					}
+					writer.WriteHeader(http.StatusOK)
+					return
+				}
+			}
+			writer.Header().Set("Content-Type", "video/mp4")
+			writer.Header().Set("Accept-Ranges", "bytes")
+			writer.WriteHeader(http.StatusOK)
+			return
+		}
+
 		session.cencMu.Lock()
 		session.mu.Lock()
 		latest, ok := session.assets[parts[1]]
@@ -303,6 +327,54 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			http.Error(writer, streamErr.Error(), fullResp.StatusCode)
 			return
 		}
+
+		rangeHdr := strings.TrimSpace(request.Header.Get("Range"))
+		canStreamFromZero := rangeHdr == "" || rangeHdr == "bytes=0-"
+		if canStreamFromZero {
+			flusher, _ := writer.(http.Flusher)
+			wroteHeader := false
+			decryptedBytes, decErr := streamDecryptCENCMp4(fullResp.Body, session.cencKey, func(chunk []byte) error {
+				if !wroteHeader {
+					wroteHeader = true
+					writer.Header().Set("Content-Type", "video/mp4")
+					writer.Header().Set("Accept-Ranges", "bytes")
+					if fullResp.ContentLength > 0 {
+						if rangeHdr == "bytes=0-" {
+							writer.Header().Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", fullResp.ContentLength-1, fullResp.ContentLength))
+							writer.Header().Set("Content-Length", fmt.Sprintf("%d", fullResp.ContentLength))
+							writer.WriteHeader(http.StatusPartialContent)
+						} else {
+							writer.Header().Set("Content-Length", fmt.Sprintf("%d", fullResp.ContentLength))
+							writer.WriteHeader(http.StatusOK)
+						}
+					} else {
+						writer.WriteHeader(http.StatusOK)
+					}
+				}
+				_, wErr := writer.Write(chunk)
+				if wErr == nil && flusher != nil {
+					flusher.Flush()
+				}
+				return wErr
+			})
+			fullResp.Body.Close()
+			if decErr != nil {
+				session.cencMu.Unlock()
+				if !wroteHeader {
+					http.Error(writer, "媒体解密失败", http.StatusBadGateway)
+				}
+				return
+			}
+			asset.data = decryptedBytes
+			asset.total = int64(len(decryptedBytes))
+			asset.contentType = "video/mp4"
+			session.mu.Lock()
+			session.assets[parts[1]] = asset
+			session.mu.Unlock()
+			session.cencMu.Unlock()
+			return
+		}
+
 		rawBytes, readErr := io.ReadAll(io.LimitReader(fullResp.Body, 256<<20))
 		fullResp.Body.Close()
 		if readErr != nil || len(rawBytes) == 0 {

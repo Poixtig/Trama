@@ -1,6 +1,8 @@
 package com.poixtig.trama.data.cache
 
+import com.poixtig.trama.BuildConfig
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -57,6 +59,8 @@ class DetailCache(
             if (!diskFile.exists()) return null
             val root = json.parseToJsonElement(diskFile.readText()).jsonObject
             val entryObj = root[dramaId]?.jsonObject ?: return null
+            val appVersion = entryObj["appVersion"]?.jsonPrimitive?.intOrNull ?: 0
+            if (appVersion != BuildConfig.VERSION_CODE) return null
             val storedAt = entryObj["storedAt"]?.jsonPrimitive?.longOrNull ?: return null
             val raw = entryObj["raw"]?.jsonObject ?: return null
             Entry(raw, storedAt)
@@ -74,6 +78,7 @@ class DetailCache(
                 mutableMapOf()
             }
             existing[dramaId] = buildJsonObject {
+                put("appVersion", BuildConfig.VERSION_CODE)
                 put("storedAt", entry.storedAtMs)
                 put("raw", entry.raw)
             }

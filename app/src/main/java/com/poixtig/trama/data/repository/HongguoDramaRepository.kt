@@ -204,7 +204,7 @@ class HongguoDramaRepository(
         if (!forceRefresh) {
             detailCache.getFresh(drama.id)?.let { cached ->
                 val parsed = parseDramaDetail(cached)
-                if (parsed.episodes.size > 3 || drama.episodes <= 3) {
+                if (parsed.episodes.size > 3) {
                     return parsed
                 }
             }
@@ -216,8 +216,11 @@ class HongguoDramaRepository(
                     put("drama", drama.toNativeJson())
                 }
             )
-            detailCache.put(drama.id, raw)
-            parseDramaDetail(raw)
+            val parsed = parseDramaDetail(raw)
+            if (parsed.episodes.size > 3) {
+                detailCache.put(drama.id, raw)
+            }
+            parsed
         } catch (err: Exception) {
             val fallback = detailCache.getStaleFallback(drama.id)
             if (fallback != null) parseDramaDetail(fallback) else throw err

@@ -1,7 +1,7 @@
 {
-  "versionCode": 10,
-  "versionName": "1.0.9",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.9/Trama-v1.0.9-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.9/Trama-v1.0.9-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.9（核心播控与剧集修复）：\n1. 新增 Go 本地 ISO BMFF CENC (AES-128-CTR) 实时解密流服务，彻底修复全线路 Invalid NAL length / ClearKey 播放失败；\n2. 修复红果详情接口与网页试看 3 集截断及无效章节 ID 报错，支持自动刷新失效章节缓存并保留完整总集数；\n3. 优化播放器长按左键节流退回，并锁定侧边栏左边缘与上下边界焦点，防止长按左键失控飞焦。"
+  "versionCode": 11,
+  "versionName": "1.0.10",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.10/Trama-v1.0.10-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.10/Trama-v1.0.10-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.10（起播提速与沉浸交互升级）：\n1. 升级 Go CENC 解密流为逐片段流式边下边解（首帧即播）+ 后台预注册播放设备身份池，大幅缩短进剧与换集加载等待；\n2. 修复榜单 3 集试看占位污染详情缓存导致部分剧集仅显示 3 集的问题，并自动按版本隔离旧缓存；\n3. 修复播放器底部状态栏长驻不隐藏的问题，新增「返回键先隐藏进度条（沉浸观影）」开关、双击返回确认提示及丝滑进出动效；\n4. 优化诊断日志机制：版本升级自动归档历史版本日志（保留近 3 版崩溃摘要），当前版本日志保持纯净。"
 }

@@ -13,7 +13,7 @@ import androidx.compose.ui.input.key.type
  */
 class PlayerKeyHandler(
     private val controller: PlaybackController,
-    private val onExitPlayer: () -> Unit
+    private val onBackPressed: () -> Unit
 ) {
     private var rightLongPressTriggered = false
     private var lastLeftSeekMs = 0L
@@ -98,10 +98,7 @@ class PlayerKeyHandler(
                 }
 
                 AndroidKeyEvent.KEYCODE_BACK -> {
-                    when {
-                        state.showHud && state.isPlaying -> controller.hideHud()
-                        else -> onExitPlayer()
-                    }
+                    onBackPressed()
                     true
                 }
 

@@ -91,6 +91,9 @@ class PlaybackController(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
+            if (isPlaying && _state.value.showHud && !_state.value.showEpisodeDrawer) {
+                scheduleHudAutoHide()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -100,6 +103,9 @@ class PlaybackController(
                 val dur = player.duration.coerceAtLeast(0L)
                 _progress.update { it.copy(durationMs = dur) }
                 _state.update { it.copy(isLoading = false) }
+                if (player.isPlaying && _state.value.showHud && !_state.value.showEpisodeDrawer) {
+                    scheduleHudAutoHide()
+                }
                 scheduleNextPreload()
             } else if (playbackState == Player.STATE_ENDED) {
                 persistCurrentProgress(forceFinished = true)
@@ -182,11 +188,16 @@ class PlaybackController(
         _state.update { it.copy(showHud = true) }
         hudAutoHideJob?.cancel()
         if (autoHide) {
-            hudAutoHideJob = scope.launch {
-                delay(4_500L)
-                if (_state.value.isPlaying && !_state.value.showEpisodeDrawer) {
-                    _state.update { it.copy(showHud = false) }
-                }
+            scheduleHudAutoHide()
+        }
+    }
+
+    private fun scheduleHudAutoHide() {
+        hudAutoHideJob?.cancel()
+        hudAutoHideJob = scope.launch {
+            delay(3_800L)
+            if (_state.value.isPlaying && !_state.value.showEpisodeDrawer) {
+                _state.update { it.copy(showHud = false) }
             }
         }
     }
