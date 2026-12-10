@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +38,7 @@ import com.poixtig.trama.domain.repository.DramaRepository
 import com.poixtig.trama.ui.components.DramaPosterCard
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -45,6 +48,7 @@ fun CategoryScreen(
     onOpenDrama: (Drama) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
     var categories by remember { mutableStateOf(listOf(CatalogCategory.ALL)) }
     var selectedCategory by remember { mutableStateOf(CatalogCategory.ALL) }
     var dramas by remember { mutableStateOf<List<Drama>>(emptyList()) }
@@ -55,9 +59,11 @@ fun CategoryScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     fun fetchPage(category: CatalogCategory, page: Int, force: Boolean = false) {
+        if (page > 1 && (isLoadingMore || isLoading)) return
         scope.launch {
             if (page == 1) {
                 isLoading = true
+                isLoadingMore = false
                 errorMsg = null
             } else {
                 isLoadingMore = true
@@ -65,12 +71,14 @@ fun CategoryScreen(
             runCatching {
                 repository.catalog(page = page, category = category.id, force = force)
             }.onSuccess { result ->
+                if (category.id != selectedCategory.id) return@onSuccess
                 dramas = if (page == 1) result.items else (dramas + result.items).distinctBy { it.id }
                 currentPage = result.page
                 hasMore = result.hasMore
                 isLoading = false
                 isLoadingMore = false
             }.onFailure { err ->
+                if (category.id != selectedCategory.id) return@onFailure
                 if (page == 1) errorMsg = err.message ?: "片库加载失败"
                 isLoading = false
                 isLoadingMore = false
@@ -89,13 +97,25 @@ fun CategoryScreen(
         fetchPage(selectedCategory, page = 1)
     }
 
+    LaunchedEffect(gridState, selectedCategory.id, hasMore, dramas.size) {
+        if (!hasMore || dramas.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        }.distinctUntilChanged().collect { lastVisible ->
+            if (lastVisible >= dramas.lastIndex - 5 && hasMore && !isLoading && !isLoadingMore) {
+                fetchPage(selectedCategory, page = currentPage + 1)
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 22.dp)
+            .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(categories, key = { it.id.ifEmpty { it.name } }) { cat ->
@@ -123,7 +143,7 @@ fun CategoryScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         when {
             isLoading && dramas.isEmpty() -> {
@@ -140,18 +160,14 @@ fun CategoryScreen(
 
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(5),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(dramas, key = { idx, d -> "${d.id}_$idx" }) { idx, drama ->
-                        if (idx >= dramas.lastIndex - 5 && hasMore && !isLoadingMore) {
-                            LaunchedEffect(currentPage) {
-                                fetchPage(selectedCategory, page = currentPage + 1)
-                            }
-                        }
+                    itemsIndexed(dramas, key = { idx, d -> "${d.id}_$idx" }) { _, drama ->
                         DramaPosterCard(
                             drama = drama,
                             onResolveFallbackCover = { repository.resolveCoverPath(it) },

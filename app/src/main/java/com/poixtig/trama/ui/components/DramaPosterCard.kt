@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -41,12 +40,13 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
 import com.poixtig.trama.domain.model.Drama
+import com.poixtig.trama.ui.theme.LocalReduceMotion
 import com.poixtig.trama.ui.theme.TramaPalette
 import java.io.File
 
 /**
  * 9:16 short-drama poster card with exact TV pixel downsampling (260x380 RGB_565),
- * Liquid Glass rim highlight, automatic Go HEIF cover fallback, and 140 ms focus transition.
+ * crisp rim highlight, automatic Go HEIF cover fallback, and single-node D-Pad focus.
  */
 @Composable
 fun DramaPosterCard(
@@ -57,6 +57,7 @@ fun DramaPosterCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val reduceMotion = LocalReduceMotion.current
     var focused by remember { mutableStateOf(false) }
     var resolvedModel by remember(drama.id, drama.cover) { mutableStateOf<Any>(drama.cover) }
     var attemptedFallback by remember(drama.id) { mutableStateOf(false) }
@@ -71,18 +72,18 @@ fun DramaPosterCard(
     }
 
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1.0f,
-        animationSpec = tween(140),
+        targetValue = if (focused && !reduceMotion) 1.045f else 1.0f,
+        animationSpec = tween(if (reduceMotion) 60 else 140),
         label = "poster_scale"
     )
     val rimTop by animateColorAsState(
         targetValue = if (focused) TramaPalette.PureWhite else Color(0x45FFFFFF),
-        animationSpec = tween(140),
+        animationSpec = tween(if (reduceMotion) 60 else 140),
         label = "poster_rim_top"
     )
     val rimBottom by animateColorAsState(
         targetValue = if (focused) Color(0xCCFFFFFF) else Color(0x16FFFFFF),
-        animationSpec = tween(140),
+        animationSpec = tween(if (reduceMotion) 60 else 140),
         label = "poster_rim_bottom"
     )
 
@@ -97,8 +98,7 @@ fun DramaPosterCard(
     Column(
         modifier = modifier
             .scale(scale)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
     ) {
         val cardShape = RoundedCornerShape(16.dp)

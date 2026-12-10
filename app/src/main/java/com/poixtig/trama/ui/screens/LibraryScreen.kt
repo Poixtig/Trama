@@ -46,9 +46,12 @@ fun LibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 22.dp)
+            .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             listOf("观看历史 (${history.size})", "我的追剧 (${favorites.size})").forEachIndexed { idx, label ->
                 var focused by remember { mutableStateOf(false) }
                 Box(
@@ -71,7 +74,7 @@ fun LibraryScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         if (activeTab == 0) {
             if (history.isEmpty()) {
@@ -83,7 +86,7 @@ fun LibraryScreen(
                     columns = GridCells.Fixed(5),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(history, key = { it.drama.id }) { entry ->
@@ -106,7 +109,7 @@ fun LibraryScreen(
                     columns = GridCells.Fixed(5),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(favorites, key = { it.id }) { drama ->

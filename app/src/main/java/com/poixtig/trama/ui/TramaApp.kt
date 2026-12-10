@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +27,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +68,7 @@ private sealed interface TramaRoute {
     ) : TramaRoute
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TramaApp(
     container: TramaContainer,
@@ -88,6 +93,7 @@ fun TramaApp(
             )
         }.onSuccess {
             coreReady = true
+            TramaDiagnostics.info("APP", "红果核心初始化完成，进入主页")
         }.onFailure { err ->
             TramaDiagnostics.error("APP", "红果核心初始化失败", err)
             initError = err.message ?: "红果原生核心初始化失败"
@@ -127,6 +133,7 @@ fun TramaApp(
     }
 
     val openDrama: (Drama) -> Unit = { drama ->
+        TramaDiagnostics.info("NAV", "进入详情页: 《${drama.title}》(id=${drama.id}, episodes=${drama.episodes})")
         val det = TramaRoute.Detail(drama)
         lastDetail = det
         route = det
@@ -148,6 +155,11 @@ fun TramaApp(
     val ambientCanvas = Brush.verticalGradient(
         colors = listOf(Color(0xFF14141A), TramaPalette.ObsidianBg, Color(0xFF060608))
     )
+
+    val mainInteractive = route is TramaRoute.Main && pendingUpdate == null
+    val detailInteractive = route is TramaRoute.Detail && pendingUpdate == null
+    val diagInteractive = route is TramaRoute.Diagnostics && pendingUpdate == null
+    val playerInteractive = route is TramaRoute.Player && pendingUpdate == null
 
     Box(
         modifier = Modifier
@@ -172,7 +184,14 @@ fun TramaApp(
             }
 
             else -> {
-                Row(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusProperties {
+                            canFocus = mainInteractive
+                            enter = { if (mainInteractive) FocusRequester.Default else FocusRequester.Cancel }
+                        }
+                ) {
                     SidebarNav(
                         activeTab = activeTab,
                         onSelectTab = { activeTab = it }
@@ -211,7 +230,10 @@ fun TramaApp(
 
                             NavTab.SETTINGS -> SettingsScreen(
                                 container = container,
-                                onOpenDiagnostics = { route = TramaRoute.Diagnostics },
+                                onOpenDiagnostics = {
+                                    TramaDiagnostics.info("NAV", "进入运行日志与崩溃报告页")
+                                    route = TramaRoute.Diagnostics
+                                },
                                 onUpdateAvailable = { pendingUpdate = it }
                             )
                         }
@@ -224,17 +246,28 @@ fun TramaApp(
                     exit = exitTransition
                 ) {
                     lastDetail?.let { current ->
-                        DetailScreen(
-                            drama = current.drama,
-                            repository = container.dramaRepository,
-                            libraryStore = container.libraryStore,
-                            onPlay = { d, eps, idx ->
-                                val p = TramaRoute.Player(d, eps, idx)
-                                lastPlayer = p
-                                route = p
-                            },
-                            onBack = { route = TramaRoute.Main }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusGroup()
+                                .focusProperties {
+                                    canFocus = detailInteractive
+                                    enter = { if (detailInteractive) FocusRequester.Default else FocusRequester.Cancel }
+                                }
+                        ) {
+                            DetailScreen(
+                                drama = current.drama,
+                                repository = container.dramaRepository,
+                                libraryStore = container.libraryStore,
+                                onPlay = { d, eps, idx ->
+                                    TramaDiagnostics.info("NAV", "起播《${d.title}》第 ${eps.getOrNull(idx)?.number ?: (idx + 1)} 集")
+                                    val p = TramaRoute.Player(d, eps, idx)
+                                    lastPlayer = p
+                                    route = p
+                                },
+                                onBack = { route = TramaRoute.Main }
+                            )
+                        }
                     }
                 }
 
@@ -243,7 +276,17 @@ fun TramaApp(
                     enter = enterTransition,
                     exit = exitTransition
                 ) {
-                    DiagnosticsScreen(onBack = { route = TramaRoute.Main })
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .focusGroup()
+                            .focusProperties {
+                                canFocus = diagInteractive
+                                enter = { if (diagInteractive) FocusRequester.Default else FocusRequester.Cancel }
+                            }
+                    ) {
+                        DiagnosticsScreen(onBack = { route = TramaRoute.Main })
+                    }
                 }
 
                 AnimatedVisibility(
@@ -252,17 +295,27 @@ fun TramaApp(
                     exit = fadeOut(tween(if (reduceMotion) 60 else 180))
                 ) {
                     lastPlayer?.let { current ->
-                        PlayerScreen(
-                            container = container,
-                            drama = current.drama,
-                            episodes = current.episodes,
-                            initialIndex = current.initialIndex,
-                            onExit = {
-                                val det = TramaRoute.Detail(current.drama)
-                                lastDetail = det
-                                route = det
-                            }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusGroup()
+                                .focusProperties {
+                                    canFocus = playerInteractive
+                                    enter = { if (playerInteractive) FocusRequester.Default else FocusRequester.Cancel }
+                                }
+                        ) {
+                            PlayerScreen(
+                                container = container,
+                                drama = current.drama,
+                                episodes = current.episodes,
+                                initialIndex = current.initialIndex,
+                                onExit = {
+                                    val det = TramaRoute.Detail(current.drama)
+                                    lastDetail = det
+                                    route = det
+                                }
+                            )
+                        }
                     }
                 }
             }

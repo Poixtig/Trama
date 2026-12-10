@@ -1,6 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "1.0.5",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.5/Trama-v1.0.5-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.5（核心修复 + 红果推荐榜 + 转场动效）：\n1. 修复短剧无法播放：在 Media3 ExoPlayer 接入原生 ClearKey CENC 解密，完整支持红果加密 MP4 硬件解码播放；\n2. 修复首页推荐报错（请求标记无效 / 分类参数无效）：对齐 Go 核心原生推荐分类（真人短剧 / 漫剧精选 / AI 短剧）并净化会话标识；\n3. 新增侧边栏「榜单」页（红果推荐榜）：接入总热播榜、真人剧榜、漫剧榜、AI剧榜，带 TOP 角标与热度展示；\n4. 新增详情页/播放器/诊断页平滑淡入缩放转场，退回主页保留原滚动状态不再闪切。"
+  "versionCode": 7,
+  "versionName": "1.0.6",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.6/Trama-v1.0.6-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.6/Trama-v1.0.6-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.6（焦点隔离 + 详情页适配 + OTA 修复 + 扫码导出日志）：\n1. 修复详情页 540dp 屏幕底部「立即播放 / 追剧」按钮被裁切问题，优化左栏紧凑图文布局；\n2. 修复详情页右侧选集栏无法聚焦与全站双焦点节点问题，锁定底层页面防止焦点穿透并建立确定性左右跨栏焦点通道；\n3. 修复 OTA 更新弹窗无法聚焦「立即下载并安装」：升级为独立 Dialog 窗口并自动落焦，修复 latest.json 字段解析、延长下载超时并补齐未知来源安装权限检查；\n4. 升级诊断日志中心：支持运行日志与崩溃报告合并打包，新增局域网扫码一键下载完整 .txt 诊断包；\n5. 修复首页/分类/榜单顶部卡片及标签聚焦放大时被视口裁切问题，并根除首页分页并发触发的 75 条 context canceled 日志风暴。"
 }

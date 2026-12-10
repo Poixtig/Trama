@@ -1,11 +1,9 @@
 package com.poixtig.trama.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,7 +34,8 @@ import com.poixtig.trama.ui.theme.tramaFocusableGlass
 
 /**
  * Reusable 50-episode grouped selector for both DetailScreen and PlayerScreen drawer.
- * Prevents exhausting D-pad scrolling across 80-120 episode short dramas.
+ * Includes safe contentPadding to prevent 1.04x focus-scale clipping and optional
+ * deterministic D-Pad focus bridge hooks for two-column TV layouts.
  */
 @Composable
 fun EpisodeGroupedGrid(
@@ -41,6 +43,8 @@ fun EpisodeGroupedGrid(
     currentIndex: Int,
     columns: Int = 6,
     onSelectIndex: (Int) -> Unit,
+    firstItemFocusRequester: FocusRequester? = null,
+    leftExitFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val pageSize = 50
@@ -57,6 +61,7 @@ fun EpisodeGroupedGrid(
         if (totalGroups > 1) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(totalGroups) { groupIdx ->
@@ -65,6 +70,13 @@ fun EpisodeGroupedGrid(
                     var focused by remember { mutableIntStateOf(0) }
                     Box(
                         modifier = Modifier
+                            .then(
+                                if (groupIdx == 0 && leftExitFocusRequester != null) {
+                                    Modifier.focusProperties { left = leftExitFocusRequester }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .tramaFocusableGlass(
                                 shape = RoundedCornerShape(10.dp),
                                 selected = groupIdx == selectedGroup,
@@ -83,23 +95,38 @@ fun EpisodeGroupedGrid(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 18.dp, start = 4.dp, end = 4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(visibleSlice) { localIdx, episode ->
                 val absoluteIdx = startIdx + localIdx
                 val isCurrent = absoluteIdx == currentIndex
                 var focused by remember { mutableIntStateOf(0) }
+                val isFirstColumn = (localIdx % columns) == 0
                 Box(
                     modifier = Modifier
                         .height(44.dp)
+                        .then(
+                            if (localIdx == 0 && firstItemFocusRequester != null) {
+                                Modifier.focusRequester(firstItemFocusRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .then(
+                            if (isFirstColumn && leftExitFocusRequester != null) {
+                                Modifier.focusProperties { left = leftExitFocusRequester }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .tramaFocusableGlass(
                             shape = RoundedCornerShape(10.dp),
                             selected = isCurrent,

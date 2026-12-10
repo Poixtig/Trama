@@ -93,10 +93,12 @@ fun SearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 22.dp)
+            .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -151,8 +153,11 @@ fun SearchScreen(
         }
 
         if (suggestions.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(14.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+            ) {
                 items(suggestions.take(10)) { item ->
                     var chipFocused by remember { mutableStateOf(false) }
                     Box(
@@ -174,7 +179,7 @@ fun SearchScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         when {
             isSearching -> {
@@ -194,7 +199,7 @@ fun SearchScreen(
                     columns = GridCells.Fixed(5),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(results) { drama ->

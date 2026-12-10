@@ -14,10 +14,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +37,8 @@ import com.poixtig.trama.domain.repository.DramaRepository
 import com.poixtig.trama.ui.components.DramaPosterCard
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private val HOME_GENRES = listOf(
@@ -51,42 +54,63 @@ fun HomeScreen(
     onOpenDrama: (Drama) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
     var activeGenre by remember { mutableStateOf("short_play") }
     var items by remember { mutableStateOf<List<Drama>>(emptyList()) }
     var hasMore by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
 
     fun load(genre: String, more: Boolean = false, force: Boolean = false) {
-        scope.launch {
-            if (more) isLoadingMore = true else {
-                isLoading = true
-                errorMsg = null
-            }
+        if (more && (isLoadingMore || isLoading)) return
+        if (!more) {
+            activeJob?.cancel()
+            isLoading = true
+            isLoadingMore = false
+            errorMsg = null
+        } else {
+            isLoadingMore = true
+        }
+        val job = scope.launch {
             runCatching {
                 repository.recommendations(genre = genre, more = more, force = force)
             }.onSuccess { page ->
+                if (genre != activeGenre) return@onSuccess
                 items = if (more) (items + page.items).distinctBy { it.id } else page.items
                 hasMore = page.hasMore
                 isLoading = false
                 isLoadingMore = false
             }.onFailure { err ->
+                if (genre != activeGenre) return@onFailure
                 if (!more) errorMsg = err.message ?: "推荐加载失败"
                 isLoading = false
                 isLoadingMore = false
             }
         }
+        if (!more) activeJob = job
     }
 
     LaunchedEffect(coreReady, activeGenre) {
         if (coreReady) load(activeGenre)
     }
 
+    LaunchedEffect(gridState, activeGenre, hasMore, items.size) {
+        if (!hasMore || items.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        }.distinctUntilChanged().collect { lastVisible ->
+            if (lastVisible >= items.lastIndex - 5 && hasMore && !isLoading && !isLoadingMore) {
+                load(activeGenre, more = true)
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 22.dp)
+            .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -95,6 +119,7 @@ fun HomeScreen(
         ) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 items(HOME_GENRES) { (genreKey, label) ->
@@ -123,7 +148,7 @@ fun HomeScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         when {
             isLoading && items.isEmpty() -> {
@@ -157,16 +182,14 @@ fun HomeScreen(
 
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(5),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(items, key = { idx, d -> "${d.id}_$idx" }) { idx, drama ->
-                        if (idx >= items.lastIndex - 5 && hasMore && !isLoadingMore) {
-                            LaunchedEffect(items.size) { load(activeGenre, more = true) }
-                        }
+                    itemsIndexed(items, key = { idx, d -> "${d.id}_$idx" }) { _, drama ->
                         DramaPosterCard(
                             drama = drama,
                             onResolveFallbackCover = { repository.resolveCoverPath(it) },

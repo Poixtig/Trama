@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,8 +70,8 @@ fun Modifier.tramaContentSurface(
 
 /**
  * Apple HIG Zero Glass-on-Glass interactive control.
- * Renders a crisp flat/solid pill inside Liquid Glass containers or on solid content surfaces
- * without stacking a second translucent glass layer.
+ * Uses a single focus target via clickable() (no duplicate focusable() node) to prevent
+ * double-step D-Pad focus traps and missed highlight states on Android TV.
  */
 fun Modifier.tramaFocusableGlass(
     shape: Shape = RoundedCornerShape(14.dp),
@@ -85,10 +84,12 @@ fun Modifier.tramaFocusableGlass(
     onFocusChange: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier = composed {
+    val reduceMotion = LocalReduceMotion.current
     var focused by remember { mutableStateOf(false) }
+    val targetScale = if (focused && !reduceMotion) focusScale else 1.0f
     val scale by animateFloatAsState(
-        targetValue = if (focused) focusScale else 1.0f,
-        animationSpec = tween(durationMillis = 140),
+        targetValue = targetScale,
+        animationSpec = tween(durationMillis = if (reduceMotion) 60 else 140),
         label = "trama_focus_scale"
     )
     val bgColor by animateColorAsState(
@@ -97,7 +98,7 @@ fun Modifier.tramaFocusableGlass(
             selected -> selectedBg
             else -> unfocusedBg
         },
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = tween(durationMillis = if (reduceMotion) 60 else 140),
         label = "trama_focus_bg"
     )
     val borderColor by animateColorAsState(
@@ -106,7 +107,7 @@ fun Modifier.tramaFocusableGlass(
             selected -> Color(0x55FFFFFF)
             else -> Color(0x1FFFFFFF)
         },
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = tween(durationMillis = if (reduceMotion) 60 else 140),
         label = "trama_focus_border"
     )
 
@@ -115,10 +116,12 @@ fun Modifier.tramaFocusableGlass(
         .clip(shape)
         .background(bgColor)
         .border(if (focused) 1.5.dp else borderWidth, borderColor, shape)
-        .onFocusChanged {
-            focused = it.isFocused
-            onFocusChange?.invoke(it.isFocused)
+        .onFocusChanged { state ->
+            val nowFocused = state.isFocused || state.hasFocus
+            if (focused != nowFocused) {
+                focused = nowFocused
+                onFocusChange?.invoke(nowFocused)
+            }
         }
-        .focusable()
         .clickable(onClick = onClick)
 }

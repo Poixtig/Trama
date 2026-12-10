@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,10 +25,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,7 @@ import com.poixtig.trama.domain.repository.DramaRepository
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaContentSurface
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -65,11 +69,12 @@ fun RankingScreen(
     onOpenDrama: (Drama) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
     var boards by remember { mutableStateOf(DEFAULT_BOARDS) }
     var activeBoardId by remember { mutableStateOf(DEFAULT_BOARDS.first().id) }
     var items by remember { mutableStateOf<List<RankedDrama>>(emptyList()) }
     var updatedText by remember { mutableStateOf("") }
-    var currentPage by remember { mutableStateOf(1) }
+    var currentPage by remember { mutableIntStateOf(1) }
     var hasMore by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
@@ -89,14 +94,17 @@ fun RankingScreen(
     }
 
     fun loadBoard(boardId: String, page: Int = 1, force: Boolean = false) {
+        if (page > 1 && (isLoadingMore || isLoading)) return
         scope.launch {
             if (page > 1) isLoadingMore = true else {
                 isLoading = true
+                isLoadingMore = false
                 errorMsg = null
             }
             runCatching {
                 repository.rankings(boardId = boardId, page = page, force = force)
             }.onSuccess { res ->
+                if (boardId != activeBoardId) return@onSuccess
                 items = if (page > 1) (items + res.items).distinctBy { it.drama.id } else res.items
                 currentPage = res.page
                 hasMore = res.hasMore
@@ -104,6 +112,7 @@ fun RankingScreen(
                 isLoading = false
                 isLoadingMore = false
             }.onFailure { err ->
+                if (boardId != activeBoardId) return@onFailure
                 if (page == 1) errorMsg = err.message ?: "红果榜单加载失败"
                 isLoading = false
                 isLoadingMore = false
@@ -115,13 +124,26 @@ fun RankingScreen(
         if (coreReady) loadBoard(activeBoardId, page = 1)
     }
 
+    LaunchedEffect(gridState, activeBoardId, hasMore, items.size) {
+        if (!hasMore || items.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        }.distinctUntilChanged().collect { lastVisible ->
+            if (lastVisible >= items.lastIndex - 4 && hasMore && !isLoading && !isLoadingMore) {
+                loadBoard(activeBoardId, page = currentPage + 1)
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 24.dp, start = 28.dp, end = 28.dp)
+            .padding(top = 20.dp, start = 20.dp, end = 20.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
@@ -160,11 +182,11 @@ fun RankingScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
         ) {
             items(boards, key = { it.id }) { board ->
                 val selected = board.id == activeBoardId
@@ -194,7 +216,7 @@ fun RankingScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         when {
             isLoading && items.isEmpty() -> {
@@ -230,18 +252,14 @@ fun RankingScreen(
 
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = 36.dp, start = 8.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    itemsIndexed(items, key = { _, item -> "${activeBoardId}_${item.rank}_${item.drama.id}" }) { index, ranked ->
-                        if (index >= items.size - 4 && hasMore && !isLoadingMore) {
-                            LaunchedEffect(items.size) {
-                                loadBoard(activeBoardId, page = currentPage + 1)
-                            }
-                        }
+                    itemsIndexed(items, key = { _, item -> "${activeBoardId}_${item.rank}_${item.drama.id}" }) { _, ranked ->
                         RankingDramaRowCard(
                             ranked = ranked,
                             repository = repository,

@@ -2,6 +2,9 @@ package com.poixtig.trama.updater
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.poixtig.trama.BuildConfig
 import com.poixtig.trama.diagnostics.TramaDiagnostics
@@ -34,26 +37,38 @@ sealed interface UpdateCheckResult {
 
 /**
  * Isolated OTA updater checking GitHub latest.json + GitHub Releases API,
- * downloading the armeabi-v7a APK with progress, and triggering FileProvider install.
+ * downloading the armeabi-v7a APK with extended timeout, checking Android 8+ install
+ * permission, and triggering FileProvider install.
  */
 class UpdateChecker(
     private val context: Context,
     private val json: Json = Json { ignoreUnknownKeys = true; isLenient = true }
 ) {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
+    private val apiClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
-        .callTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private val downloadClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.MINUTES)
         .followRedirects(true)
         .build()
 
     suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
         TramaDiagnostics.info("OTA", "开始检查更新，当前版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-        val fromLatestJson = runCatching { fetchFromLatestJson() }.getOrNull()
+        val fromLatestJson = runCatching { fetchFromLatestJson() }
+            .onFailure { TramaDiagnostics.warn("OTA", "latest.json 拉取失败: ${it.message}") }
+            .getOrNull()
         val candidate = if (fromLatestJson != null && fromLatestJson.downloadUrl.isNotBlank()) {
             fromLatestJson
         } else {
-            runCatching { fetchFromGitHubRelease(fromLatestJson) }.getOrNull()
+            runCatching { fetchFromGitHubRelease(fromLatestJson) }
+                .onFailure { TramaDiagnostics.warn("OTA", "GitHub Releases API 拉取失败: ${it.message}") }
+                .getOrNull()
         }
 
         if (candidate == null) {
@@ -66,12 +81,13 @@ class UpdateChecker(
             (candidate.versionCode == 0 && compareSemver(candidate.versionName, BuildConfig.VERSION_NAME) > 0)
 
         val isTrustedUrl = candidate.downloadUrl.startsWith("https://github.com/Poixtig/Trama/releases/download/") ||
-                candidate.downloadUrl.startsWith("https://objects.githubusercontent.com/")
-            if (isNewer && isTrustedUrl && candidate.downloadUrl.endsWith(".apk")) {
-            TramaDiagnostics.info("OTA", "发现新版本 v${candidate.versionName} (${candidate.versionCode})")
+            candidate.downloadUrl.startsWith("https://objects.githubusercontent.com/")
+
+        if (isNewer && isTrustedUrl && candidate.downloadUrl.endsWith(".apk")) {
+            TramaDiagnostics.info("OTA", "发现新版本 v${candidate.versionName} (${candidate.versionCode}) url=${candidate.downloadUrl}")
             UpdateCheckResult.Available(candidate)
         } else {
-            TramaDiagnostics.info("OTA", "当前已是最新版本 v${BuildConfig.VERSION_NAME}")
+            TramaDiagnostics.info("OTA", "当前已是最新版本 v${BuildConfig.VERSION_NAME} (远端 v${candidate.versionName}/${candidate.versionCode})")
             UpdateCheckResult.UpToDate
         }
     }
@@ -81,6 +97,12 @@ class UpdateChecker(
         onProgress: (Float) -> Unit
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val isTrustedUrl = info.downloadUrl.startsWith("https://github.com/Poixtig/Trama/releases/download/") ||
+                info.downloadUrl.startsWith("https://objects.githubusercontent.com/")
+            if (!isTrustedUrl || !info.downloadUrl.endsWith(".apk")) {
+                error("不受信任的更新包地址")
+            }
+
             TramaDiagnostics.info("OTA", "开始下载更新包: ${info.downloadUrl}")
             val updateDir = File(context.cacheDir, "updates")
             if (!updateDir.exists()) updateDir.mkdirs()
@@ -91,14 +113,14 @@ class UpdateChecker(
                 .header("User-Agent", "Trama-TV/${BuildConfig.VERSION_NAME}")
                 .build()
 
-            client.newCall(req).execute().use { resp ->
+            downloadClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("下载失败 HTTP ${resp.code}")
                 val body = resp.body ?: error("响应体为空")
                 val total = body.contentLength()
                 var downloaded = 0L
                 body.byteStream().use { input ->
                     FileOutputStream(apkFile).use { output ->
-                        val buf = ByteArray(16 * 1024)
+                        val buf = ByteArray(32 * 1024)
                         while (true) {
                             val read = input.read(buf)
                             if (read <= 0) break
@@ -110,16 +132,28 @@ class UpdateChecker(
                         }
                     }
                 }
+                TramaDiagnostics.info("OTA", "更新包下载完成: ${apkFile.name} (${downloaded / 1024} KB)")
             }
             onProgress(1f)
-            TramaDiagnostics.info("OTA", "更新包下载完成，拉起系统安装器: ${apkFile.name}")
-            launchInstaller(apkFile)
+            withContext(Dispatchers.Main) {
+                launchInstaller(apkFile)
+            }
         }.onFailure { err ->
             TramaDiagnostics.error("OTA", "更新包下载或安装失败", err)
         }
     }
 
     private fun launchInstaller(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            TramaDiagnostics.warn("OTA", "尚未授予「安装未知应用」权限，尝试跳转系统授权页")
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(permIntent) }
+            error("请先在系统设置中允许 Trama 安装未知应用，授权后再次点击安装")
+        }
+
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -130,6 +164,7 @@ class UpdateChecker(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        TramaDiagnostics.info("OTA", "拉起系统安装器: ${apkFile.name}")
         context.startActivity(intent)
     }
 
@@ -138,15 +173,21 @@ class UpdateChecker(
             .url(LATEST_JSON_URL)
             .header("User-Agent", "Trama-TV/${BuildConfig.VERSION_NAME}")
             .build()
-        client.newCall(req).execute().use { resp ->
+        apiClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val text = resp.body?.string() ?: return null
             val obj = json.parseToJsonElement(text).jsonObject
+            val url = obj["apkUrl"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?: obj["downloadUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val notes = obj["changelog"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?: obj["releaseNotes"]?.jsonPrimitive?.contentOrNull.orEmpty()
             return UpdateInfo(
                 versionName = obj["versionName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 versionCode = obj["versionCode"]?.jsonPrimitive?.intOrNull ?: 0,
-                releaseNotes = obj["releaseNotes"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                downloadUrl = obj["downloadUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                releaseNotes = notes,
+                downloadUrl = url
             )
         }
     }
@@ -157,7 +198,7 @@ class UpdateChecker(
             .header("User-Agent", "Trama-TV/${BuildConfig.VERSION_NAME}")
             .header("Accept", "application/vnd.github+json")
             .build()
-        client.newCall(req).execute().use { resp ->
+        apiClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val text = resp.body?.string() ?: return null
             val list = json.parseToJsonElement(text).jsonArray

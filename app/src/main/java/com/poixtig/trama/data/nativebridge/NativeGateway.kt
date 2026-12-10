@@ -1,5 +1,6 @@
 package com.poixtig.trama.data.nativebridge
 
+import android.os.SystemClock
 import com.poixtig.trama.diagnostics.TramaDiagnostics
 import com.poixtig.trama.domain.model.CoreException
 import kotlinx.coroutines.Dispatchers
@@ -26,35 +27,51 @@ class JniNativeGateway(
     override suspend fun call(payload: JsonObject, timeoutMs: Long): JsonObject {
         ensureLoaded()
         val action = payload["action"]?.jsonPrimitive?.contentOrNull ?: "unknown"
+        val startMs = SystemClock.elapsedRealtime()
         return try {
             withTimeout(timeoutMs) {
                 withContext(Dispatchers.IO) {
                     val rawResponse = nativeRequest(payload.toString())
+                    val elapsedMs = SystemClock.elapsedRealtime() - startMs
                     val root = runCatching { json.parseToJsonElement(rawResponse).jsonObject }
                         .getOrElse {
-                            TramaDiagnostics.error("JNI", "action=$action 返回非 JSON 数据")
+                            TramaDiagnostics.error("JNI", "action=$action 返回非 JSON 数据 (${elapsedMs}ms)")
                             throw CoreException("本地核心返回格式异常")
                         }
                     val ok = root["ok"]?.jsonPrimitive?.booleanOrNull == true
                     if (!ok) {
                         val error = root["error"]?.jsonPrimitive?.contentOrNull ?: "请求失败，请重试"
                         val code = root["code"]?.jsonPrimitive?.contentOrNull ?: ""
-                        TramaDiagnostics.warn("CORE", "action=$action 失败: $error (code=$code)")
+                        val isBenignCancel = error.contains("context canceled", ignoreCase = true)
+                        if (!isBenignCancel) {
+                            TramaDiagnostics.warn("CORE", "action=$action 失败 (${elapsedMs}ms): $error (code=$code)")
+                        }
                         throw CoreException(error, code)
                     }
-                    if (action == "initialize" || action == "applyUpstreamConfig") {
-                        TramaDiagnostics.info("CORE", "action=$action 执行成功")
+                    if (action in LOGGED_ACTIONS) {
+                        TramaDiagnostics.info("CORE", "action=$action 成功 (${elapsedMs}ms)")
                     }
                     root["data"]?.jsonObject ?: JsonObject(emptyMap())
                 }
             }
         } catch (timeout: TimeoutCancellationException) {
-            TramaDiagnostics.warn("CORE", "action=$action 超时 (${timeoutMs}ms)")
+            val elapsedMs = SystemClock.elapsedRealtime() - startMs
+            TramaDiagnostics.warn("CORE", "action=$action 超时 (${elapsedMs}ms / 上限 ${timeoutMs}ms)")
             throw CoreException("红果站源响应超时，请重试")
         }
     }
 
     companion object {
+        private val LOGGED_ACTIONS = setOf(
+            "initialize",
+            "applyUpstreamConfig",
+            "recommendations",
+            "rankings",
+            "detail",
+            "resolve",
+            "fallback"
+        )
+
         @Volatile
         private var loaded = false
 
