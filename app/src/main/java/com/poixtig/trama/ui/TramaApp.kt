@@ -45,6 +45,7 @@ import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.Episode
 import com.poixtig.trama.ui.components.NavTab
 import com.poixtig.trama.ui.components.SidebarNav
+import com.poixtig.trama.ui.components.TramaExitConfirmDialog
 import com.poixtig.trama.ui.components.UpdateDialog
 import com.poixtig.trama.ui.screens.CategoryScreen
 import com.poixtig.trama.ui.screens.DetailScreen
@@ -86,6 +87,7 @@ fun TramaApp(
     var coreReady by remember { mutableStateOf(false) }
     var initError by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var showExitDialog by remember { mutableStateOf(false) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
     val sidebarFocusRequester = remember { FocusRequester() }
@@ -116,6 +118,7 @@ fun TramaApp(
 
     BackHandler(enabled = true) {
         when {
+            showExitDialog -> showExitDialog = false
             pendingUpdate != null -> pendingUpdate = null
             route is TramaRoute.Player -> {
                 val d = (route as TramaRoute.Player).drama
@@ -126,15 +129,7 @@ fun TramaApp(
             route is TramaRoute.Detail -> route = TramaRoute.Main
             route is TramaRoute.Diagnostics -> route = TramaRoute.Main
             activeTab != NavTab.HOME -> activeTab = NavTab.HOME
-            else -> {
-                val now = System.currentTimeMillis()
-                if (now - lastBackPressMs < 2_000L) {
-                    onExitApp()
-                } else {
-                    lastBackPressMs = now
-                    Toast.makeText(context, "再按一次返回键退出 Trama", Toast.LENGTH_SHORT).show()
-                }
-            }
+            else -> showExitDialog = true
         }
     }
 
@@ -350,6 +345,16 @@ fun TramaApp(
                 info = info,
                 updateChecker = container.updateChecker,
                 onDismiss = { pendingUpdate = null }
+            )
+        }
+
+        if (showExitDialog) {
+            TramaExitConfirmDialog(
+                onDismiss = { showExitDialog = false },
+                onConfirmExit = {
+                    showExitDialog = false
+                    onExitApp()
+                }
             )
         }
     }

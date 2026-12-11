@@ -355,7 +355,7 @@ private fun LanQrExportDialog(
 @Composable
 private fun DiagnosticRow(entry: DiagnosticEntry) {
     val badgeColor = when (entry.level) {
-        LogLevel.CRASH -> Color(0xFFEF4444)
+        LogLevel.CRASH -> Color(0xFFF59E0B)
         LogLevel.ERROR -> Color(0xFFF97316)
         LogLevel.WARN -> Color(0xFFEAB308)
         LogLevel.INFO -> TramaPalette.TextSecondary

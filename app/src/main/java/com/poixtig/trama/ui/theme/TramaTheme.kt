@@ -27,7 +27,7 @@ object TramaPalette {
 
     val PureWhite = Color(0xFFF0F0F5)
     val PureBlack = Color(0xFF0B0B0E)
-    val Danger = Color(0xFFEF4444)
+    val Danger = Color(0xFFF59E0B)
 }
 
 val LocalReduceTransparency = staticCompositionLocalOf { false }

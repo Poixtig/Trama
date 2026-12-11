@@ -1,7 +1,7 @@
 {
-  "versionCode": 15,
-  "versionName": "1.0.14",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.14/Trama-v1.0.14-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.14/Trama-v1.0.14-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.14（统一磁盘缓存上限 + 超限自动清理冗余）：\n1. 新增 TramaCacheManager 统一管理 OTA 残留安装包、Go 核心封面、Coil 海报缓存与剧集详情缓存，默认上限 128 MB（支持 64 / 128 / 256 MB 切换），启动与调整上限时超限自动按优先级与修改时间清理最旧冗余文件至 80% 安全水位；\n2. 收紧 Go 核心本地封面缓存上限（256 MB/2000 条 -> 48 MB/400 条），并与 Coil 磁盘缓存联动配额，剧集详情磁盘缓存限制最多 60 条；\n3. 设置页新增「缓存上限」选项与实时容量显示，支持一键清理全部应用缓存。"
+  "versionCode": 16,
+  "versionName": "1.0.15",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.15/Trama-v1.0.15-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.15/Trama-v1.0.15-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.15（补齐退出确认弹窗 + 影院配色去红统一）：\n1. 退出界面统一：首页按返回键不再弹出割裂的系统原生 Toast，升级为与更新弹窗同源的 400dp 影院黑曜石退出确认弹窗（默认聚焦「取消」防误触）；\n2. 配色去红优化：将更新报错、日志告警与崩溃标签中的刺眼正红（#EF4444）全部替换为影院暗光友好的暖琥珀金（#F59E0B），保持极简黑曜石黑白灰整体感。"
 }
