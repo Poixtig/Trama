@@ -7,9 +7,18 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 
 /**
- * Isolated Android TV D-pad remote control router for PlayerScreen.
- * Handles UP/DOWN episode switching, OK play/pause, LEFT/RIGHT seek,
- * long-press RIGHT 3x boost speed, MENU episode drawer, and layered BACK.
+ * Android TV D-pad remote control router for PlayerScreen (Short-Drama Express Scheme):
+ * - Full-screen (no overlay):
+ *     - UP / CH+  -> seamless previous episode
+ *     - DOWN / CH- -> seamless next episode
+ *     - LEFT / RIGHT tap -> +/- 10s seek with minimal bottom progress bar
+ *     - RIGHT long-press -> 3.0x boost speed
+ *     - OK / ENTER / PLAY_PAUSE -> pause + open bottom interactive dock (or resume)
+ *     - MENU / INFO / SETTINGS -> open bottom interactive dock WITHOUT pausing
+ *     - BACK -> layered dismiss -> double-back exit
+ * - When bottom dock or episode drawer is open:
+ *     - Compose focus system navigates pills/sub-panels/episodes cleanly
+ *     - MENU / BACK dismisses one layer at a time
  */
 class PlayerKeyHandler(
     private val controller: PlaybackController,
@@ -18,7 +27,7 @@ class PlayerKeyHandler(
     private var rightLongPressTriggered = false
     private var lastLeftSeekMs = 0L
 
-    private fun isEpisodeDrawerToggleKey(code: Int): Boolean =
+    private fun isMenuToggleKey(code: Int): Boolean =
         code == AndroidKeyEvent.KEYCODE_MENU ||
             code == AndroidKeyEvent.KEYCODE_BOOKMARK ||
             code == AndroidKeyEvent.KEYCODE_SETTINGS ||
@@ -30,9 +39,13 @@ class PlayerKeyHandler(
         val code = native.keyCode
         val state = controller.state.value
 
-        // When episode drawer is open, let Compose focus system handle D-pad except BACK/MENU
+        if (event.type == KeyEventType.KeyDown && state.showMenuDock) {
+            controller.touchMenu()
+        }
+
+        // Episode drawer open: let Compose focus navigate grid; intercept MENU / BACK cleanly
         if (state.showEpisodeDrawer) {
-            if (isEpisodeDrawerToggleKey(code) || code == AndroidKeyEvent.KEYCODE_BACK) {
+            if (isMenuToggleKey(code) || code == AndroidKeyEvent.KEYCODE_BACK) {
                 if (event.type == KeyEventType.KeyUp) {
                     controller.setEpisodeDrawerVisible(false)
                 }
@@ -41,6 +54,30 @@ class PlayerKeyHandler(
             return false
         }
 
+        // Bottom interactive dock open: let Compose focus navigate pills & sub-panels
+        if (state.showMenuDock) {
+            if (code == AndroidKeyEvent.KEYCODE_BACK) {
+                if (event.type == KeyEventType.KeyDown) {
+                    onBackPressed()
+                }
+                return true
+            }
+            if (isMenuToggleKey(code)) {
+                if (event.type == KeyEventType.KeyUp) {
+                    controller.closeAllOverlays()
+                }
+                return true
+            }
+            if (code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                if (event.type == KeyEventType.KeyDown) {
+                    controller.togglePlayPause()
+                }
+                return true
+            }
+            return false
+        }
+
+        // Full-screen playback controls
         if (event.type == KeyEventType.KeyDown) {
             return when {
                 code == AndroidKeyEvent.KEYCODE_DPAD_UP || code == AndroidKeyEvent.KEYCODE_CHANNEL_UP -> {
@@ -81,9 +118,7 @@ class PlayerKeyHandler(
                     true
                 }
 
-                // Consume KeyDown without toggling; toggle exclusively on KeyUp so KeyUp doesn't immediately close it
-                isEpisodeDrawerToggleKey(code) -> true
-
+                isMenuToggleKey(code) -> true
                 code == AndroidKeyEvent.KEYCODE_BACK -> true
                 else -> false
             }
@@ -101,8 +136,8 @@ class PlayerKeyHandler(
                     true
                 }
 
-                isEpisodeDrawerToggleKey(code) -> {
-                    controller.setEpisodeDrawerVisible(true)
+                isMenuToggleKey(code) -> {
+                    controller.openMenuDock(pausePlayback = false)
                     true
                 }
 

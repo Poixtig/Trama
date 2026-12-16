@@ -30,6 +30,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,7 +55,8 @@ fun HomeScreen(
     repository: DramaRepository,
     coreReady: Boolean,
     onOpenDrama: (Drama) -> Unit,
-    firstFocusRequester: FocusRequester? = null
+    firstFocusRequester: FocusRequester,
+    leftExitFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
@@ -129,7 +131,14 @@ fun HomeScreen(
                     var focused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .then(if (idx == 0 && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                            .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                            .then(
+                                if (idx == 0 && leftExitFocusRequester != null) {
+                                    Modifier.focusProperties { left = leftExitFocusRequester }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .tramaFocusableGlass(
                                 shape = RoundedCornerShape(20.dp),
                                 selected = activeGenre == genreKey,
@@ -169,6 +178,13 @@ fun HomeScreen(
                         var focused by remember { mutableStateOf(false) }
                         Box(
                             modifier = Modifier
+                                .then(
+                                    if (leftExitFocusRequester != null) {
+                                        Modifier.focusProperties { left = leftExitFocusRequester }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .tramaFocusableGlass(
                                     onFocusChange = { focused = it },
                                     onClick = { load(activeGenre, force = true) }
@@ -193,11 +209,12 @@ fun HomeScreen(
                     contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(items, key = { idx, d -> "${d.id}_$idx" }) { _, drama ->
+                    itemsIndexed(items, key = { idx, d -> "${d.id}_$idx" }) { idx, drama ->
                         DramaPosterCard(
                             drama = drama,
-                            onResolveFallbackCover = { repository.resolveCoverPath(it) },
-                            onClick = { onOpenDrama(drama) }
+                            repository = repository,
+                            onClick = { onOpenDrama(drama) },
+                            leftExitFocusRequester = if (idx % 5 == 0) leftExitFocusRequester else null
                         )
                     }
                 }

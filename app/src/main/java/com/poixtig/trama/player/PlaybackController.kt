@@ -3,12 +3,14 @@ package com.poixtig.trama.player
 import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.poixtig.trama.diagnostics.TramaDiagnostics
+import com.poixtig.trama.domain.model.AspectMode
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.Episode
 import com.poixtig.trama.domain.model.PlaybackPlan
@@ -30,7 +32,8 @@ import kotlinx.coroutines.launch
 
 data class PlaybackProgress(
     val positionMs: Long = 0L,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val bufferedMs: Long = 0L
 )
 
 data class PlaybackUiState(
@@ -39,22 +42,29 @@ data class PlaybackUiState(
     val currentIndex: Int = 0,
     val isLoading: Boolean = true,
     val isPlaying: Boolean = false,
-    val isBuffering: Boolean = false,
+    val showBufferingIndicator: Boolean = false,
     val speed: Float = 1.0f,
     val isBoostSpeed: Boolean = false,
     val routeLabel: String = "",
+    val hasAlternativeRoute: Boolean = false,
     val errorMessage: String? = null,
-    val showHud: Boolean = false,
+    val showSeekHud: Boolean = false,
+    val showMenuDock: Boolean = false,
+    val activeSubPanel: String = "", // "", "speed", "aspect"
     val showEpisodeDrawer: Boolean = false,
-    val preloadedNext: Boolean = false
+    val preloadedNext: Boolean = false,
+    val episodeBanner: String? = null,
+    val toastMessage: String? = null
 ) {
     val currentEpisode: Episode? get() = episodes.getOrNull(currentIndex)
+    val hasAnyOverlay: Boolean get() = showMenuDock || showEpisodeDrawer || activeSubPanel.isNotEmpty()
 }
 
 /**
- * Decoupled playback state machine.
- * High-frequency progress ticks live in a separate StateFlow<PlaybackProgress> so hidden-HUD
- * playback causes ZERO top-level Compose recomposition on 120Hz TVs.
+ * Decoupled playback state machine engineered for seamless short-drama binge watching:
+ * - Native Media3 playlist pre-attachment (addMediaSource) eliminates next-episode spinner & flash
+ * - 650 ms debounced buffering indicator suppresses transient transition flickers
+ * - Strict background lifecycle guard prevents background auto-play when TV switches apps
  */
 class PlaybackController(
     private val context: Context,
@@ -85,40 +95,135 @@ class PlaybackController(
     private var activePlan: PlaybackPlan? = null
     private var preloadedIndex: Int = -1
     private var preloadedPlan: PlaybackPlan? = null
+    private var preloadedAttachedToPlayer: Boolean = false
+
     private var resolveJob: Job? = null
     private var preloadJob: Job? = null
-    private var hudAutoHideJob: Job? = null
+    private var seekHudHideJob: Job? = null
+    private var menuAutoHideJob: Job? = null
+    private var bufferingDebounceJob: Job? = null
+    private var bannerHideJob: Job? = null
+    private var toastHideJob: Job? = null
+
     private var lastSwitchElapsedMs = 0L
     private var savedResumeApplied = false
+    private var isInBackground = false
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
-            if (isPlaying && _state.value.showHud && !_state.value.showEpisodeDrawer) {
-                scheduleHudAutoHide()
+            if (isPlaying && _state.value.showMenuDock && !_state.value.showEpisodeDrawer) {
+                scheduleMenuAutoHide()
             }
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val tag = mediaItem?.localConfiguration?.tag as? EpisodeMediaTag ?: return
+            val prevIndex = _state.value.currentIndex
+            if (tag.index == prevIndex && activePlan?.session == tag.plan.session) return
+
+            val previousSession = activePlan?.session.orEmpty()
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                persistProgressForIndex(prevIndex, forceFinished = true)
+            } else {
+                persistProgressForIndex(prevIndex, forceFinished = false)
+            }
+
+            activePlan = tag.plan
+            if (preloadedIndex == tag.index) {
+                preloadedIndex = -1
+                preloadedPlan = null
+                preloadedAttachedToPlayer = false
+            }
+
+            // Trim already-played items before current index to keep 192 MB TV memory lean
+            val curItemIdx = player.currentMediaItemIndex
+            if (curItemIdx > 0) {
+                runCatching { player.removeMediaItems(0, curItemIdx) }
+            }
+
+            if (previousSession.isNotEmpty() && previousSession != tag.plan.session) {
+                scope.launch(Dispatchers.IO) { repository.releaseSession(previousSession) }
+            }
+
+            bufferingDebounceJob?.cancel()
+            val routeText = if (tag.plan.routeCount > 1) "线路 ${tag.plan.routeIndex + 1}/${tag.plan.routeCount}" else ""
+            _progress.value = PlaybackProgress(
+                positionMs = 0L,
+                durationMs = player.duration.coerceAtLeast(0L),
+                bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
+            )
+            _state.update {
+                it.copy(
+                    currentIndex = tag.index,
+                    isLoading = false,
+                    showBufferingIndicator = false,
+                    routeLabel = routeText,
+                    hasAlternativeRoute = tag.plan.hasAlternative,
+                    errorMessage = null,
+                    preloadedNext = false
+                )
+            }
+            TramaDiagnostics.info(
+                "PLAYER",
+                "无缝切入「${drama.title}」第 ${tag.episodeNumber} 集 (reason=$reason)"
+            )
+            showEpisodeBanner("第 ${tag.episodeNumber} 集")
+            scheduleNextPreload()
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
-            val buffering = playbackState == Player.STATE_BUFFERING
-            _state.update { it.copy(isBuffering = buffering) }
-            if (playbackState == Player.STATE_READY) {
-                val dur = player.duration.coerceAtLeast(0L)
-                _progress.update { it.copy(durationMs = dur) }
-                _state.update { it.copy(isLoading = false) }
-                if (player.isPlaying && _state.value.showHud && !_state.value.showEpisodeDrawer) {
-                    scheduleHudAutoHide()
+            when (playbackState) {
+                Player.STATE_BUFFERING -> {
+                    // Debounce 650 ms so seamless transitions & micro-buffers never flash a spinner
+                    if (bufferingDebounceJob?.isActive != true && !_state.value.isLoading) {
+                        bufferingDebounceJob = scope.launch {
+                            delay(BUFFERING_DEBOUNCE_MS)
+                            if (player.playbackState == Player.STATE_BUFFERING && !isInBackground) {
+                                _state.update { it.copy(showBufferingIndicator = true) }
+                            }
+                        }
+                    }
                 }
-                scheduleNextPreload()
-            } else if (playbackState == Player.STATE_ENDED) {
-                persistCurrentProgress(forceFinished = true)
-                if (libraryStore.settings.value.autoPlayNext) {
-                    switchEpisodeDelta(+1, bypassThrottle = true)
+
+                Player.STATE_READY -> {
+                    bufferingDebounceJob?.cancel()
+                    val dur = player.duration.coerceAtLeast(0L)
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    val buf = player.bufferedPosition.coerceAtLeast(0L)
+                    _progress.value = PlaybackProgress(pos, dur, buf)
+                    _state.update { it.copy(isLoading = false, showBufferingIndicator = false) }
+                    if (player.isPlaying && _state.value.showMenuDock && !_state.value.showEpisodeDrawer) {
+                        scheduleMenuAutoHide()
+                    }
+                    scheduleNextPreload()
+                }
+
+                Player.STATE_ENDED -> {
+                    bufferingDebounceJob?.cancel()
+                    _state.update { it.copy(showBufferingIndicator = false) }
+                    persistCurrentProgress(forceFinished = true)
+                    if (!isInBackground && libraryStore.settings.value.autoPlayNext) {
+                        val nextIdx = _state.value.currentIndex + 1
+                        if (nextIdx in episodes.indices) {
+                            switchEpisodeDelta(+1, bypassThrottle = true)
+                        } else {
+                            showToast("已播完全部剧集")
+                            openMenuDock(pausePlayback = false)
+                        }
+                    }
+                }
+
+                else -> {
+                    bufferingDebounceJob?.cancel()
+                    _state.update { it.copy(showBufferingIndicator = false) }
                 }
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            bufferingDebounceJob?.cancel()
+            _state.update { it.copy(showBufferingIndicator = false) }
             TramaDiagnostics.error("PLAYER", "ExoPlayer 播放异常 (${error.errorCodeName})", error)
             handlePlaybackError(error.message ?: "视频解码或网络异常")
         }
@@ -128,16 +233,40 @@ class PlaybackController(
         player.addListener(playerListener)
         player.playbackParameters = PlaybackParameters(initialSpeed)
         startHeartbeat()
-        loadEpisode(_state.value.currentIndex, applyResume = true)
+        loadEpisode(_state.value.currentIndex, applyResume = true, showInitialBanner = false)
+    }
+
+    fun onBackgrounded() {
+        isInBackground = true
+        seekHudHideJob?.cancel()
+        menuAutoHideJob?.cancel()
+        bufferingDebounceJob?.cancel()
+        if (player.isPlaying || player.playWhenReady) {
+            player.playWhenReady = false
+            player.pause()
+        }
+        persistCurrentProgress(forceFinished = false)
+        _state.update { it.copy(isPlaying = false, showBufferingIndicator = false) }
+        TramaDiagnostics.info("PLAYER", "应用切入后台，已自动暂停播放")
+    }
+
+    fun onForegrounded() {
+        isInBackground = false
+        val st = _state.value
+        if (!player.isPlaying && activePlan != null && !st.isLoading && st.errorMessage == null) {
+            _state.update { it.copy(showMenuDock = true, showSeekHud = false) }
+        }
     }
 
     fun togglePlayPause() {
         if (player.isPlaying) {
             player.pause()
-            showHudTemporarily(autoHide = false)
+            player.playWhenReady = false
+            openMenuDock(pausePlayback = false)
         } else {
+            player.playWhenReady = true
             player.play()
-            hideHud()
+            closeAllOverlays()
         }
     }
 
@@ -146,8 +275,16 @@ class PlaybackController(
         if (duration <= 0L) return
         val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
         player.seekTo(target)
-        _progress.update { it.copy(positionMs = target, durationMs = duration) }
-        showHudTemporarily(autoHide = true)
+        _progress.update {
+            it.copy(
+                positionMs = target,
+                durationMs = duration,
+                bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
+            )
+        }
+        if (!_state.value.showMenuDock) {
+            showSeekHudTemporarily()
+        }
     }
 
     fun setBoostSpeed(active: Boolean) {
@@ -156,14 +293,140 @@ class PlaybackController(
         _state.update { it.copy(isBoostSpeed = active) }
     }
 
-    fun cycleSpeed() {
-        val presets = listOf(1.0f, 1.25f, 1.5f, 2.0f)
-        val currentIdx = presets.indexOfFirst { kotlin.math.abs(it - _state.value.speed) < 0.05f }
-        val next = presets[(currentIdx + 1) % presets.size]
-        player.playbackParameters = PlaybackParameters(next)
-        libraryStore.updateSettings { it.copy(defaultPlaybackSpeed = next) }
-        _state.update { it.copy(speed = next, isBoostSpeed = false) }
-        showHudTemporarily(autoHide = true)
+    fun setSpeed(speed: Float) {
+        player.playbackParameters = PlaybackParameters(speed)
+        libraryStore.updateSettings { it.copy(defaultPlaybackSpeed = speed) }
+        _state.update { it.copy(speed = speed, isBoostSpeed = false, activeSubPanel = "") }
+        showToast("播放倍速：${formatSpeed(speed)}")
+        touchMenu()
+    }
+
+    fun setAspectMode(mode: AspectMode) {
+        libraryStore.updateSettings { it.copy(aspectMode = mode.key) }
+        _state.update { it.copy(activeSubPanel = "") }
+        showToast("画面比例：${mode.label}")
+        touchMenu()
+    }
+
+    fun toggleAutoPlayNext() {
+        val next = !libraryStore.settings.value.autoPlayNext
+        libraryStore.updateSettings { it.copy(autoPlayNext = next) }
+        showToast(if (next) "已开启自动连播" else "已关闭自动连播")
+        if (next) {
+            attachPreloadedToPlayerIfReady()
+        } else {
+            detachQueuedTailFromPlayer()
+        }
+        touchMenu()
+    }
+
+    fun toggleFavorite() {
+        val wasFav = libraryStore.isFavorite(drama.id)
+        libraryStore.toggleFavorite(drama)
+        showToast(if (wasFav) "已取消追剧" else "已加入追剧")
+        touchMenu()
+    }
+
+    fun restartEpisode() {
+        player.seekTo(0L)
+        if (!isInBackground) {
+            player.playWhenReady = true
+            player.play()
+        }
+        _progress.update { it.copy(positionMs = 0L) }
+        closeAllOverlays()
+        showToast("已从头播放本集")
+    }
+
+    fun switchAlternativeRoute() {
+        val current = activePlan
+        val episode = _state.value.currentEpisode
+        if (current == null || !current.hasAlternative || episode == null) {
+            showToast("当前暂无其他备用线路")
+            return
+        }
+        closeAllOverlays()
+        showToast("正在切换备用线路...")
+        resolveJob?.cancel()
+        resolveJob = scope.launch {
+            try {
+                val nextPlan = repository.fallbackPlayback(current)
+                startPlan(nextPlan, episode, _state.value.currentIndex, applyResume = false)
+                showToast("已切换至线路 ${nextPlan.routeIndex + 1}/${nextPlan.routeCount}")
+            } catch (err: Exception) {
+                TramaDiagnostics.error("PLAYER", "手动切换线路失败", err)
+                showToast(err.message ?: "切换线路失败")
+            }
+        }
+    }
+
+    fun openMenuDock(pausePlayback: Boolean = false, initialSubPanel: String = "") {
+        if (pausePlayback && player.isPlaying) {
+            player.pause()
+            player.playWhenReady = false
+        }
+        seekHudHideJob?.cancel()
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val dur = player.duration.coerceAtLeast(0L)
+        val buf = player.bufferedPosition.coerceAtLeast(0L)
+        _progress.value = PlaybackProgress(pos, dur, buf)
+        _state.update {
+            it.copy(
+                showMenuDock = true,
+                showSeekHud = false,
+                showEpisodeDrawer = false,
+                activeSubPanel = initialSubPanel
+            )
+        }
+        if (player.isPlaying) {
+            scheduleMenuAutoHide()
+        }
+    }
+
+    fun setActiveSubPanel(panel: String) {
+        _state.update {
+            it.copy(
+                activeSubPanel = if (it.activeSubPanel == panel) "" else panel
+            )
+        }
+        touchMenu()
+    }
+
+    fun setEpisodeDrawerVisible(visible: Boolean) {
+        menuAutoHideJob?.cancel()
+        seekHudHideJob?.cancel()
+        _state.update {
+            it.copy(
+                showEpisodeDrawer = visible,
+                showMenuDock = if (visible) false else it.showMenuDock,
+                activeSubPanel = "",
+                showSeekHud = false
+            )
+        }
+    }
+
+    fun touchMenu() {
+        if (_state.value.showMenuDock && player.isPlaying && !_state.value.showEpisodeDrawer) {
+            scheduleMenuAutoHide()
+        }
+    }
+
+    fun closeAllOverlays() {
+        menuAutoHideJob?.cancel()
+        seekHudHideJob?.cancel()
+        _state.update {
+            it.copy(
+                showMenuDock = false,
+                showSeekHud = false,
+                showEpisodeDrawer = false,
+                activeSubPanel = ""
+            )
+        }
+    }
+
+    fun hideSeekHud() {
+        seekHudHideJob?.cancel()
+        _state.update { it.copy(showSeekHud = false) }
     }
 
     fun switchEpisodeDelta(delta: Int, bypassThrottle: Boolean = false) {
@@ -172,59 +435,85 @@ class PlaybackController(
         lastSwitchElapsedMs = now
 
         val target = _state.value.currentIndex + delta
-        if (target !in episodes.indices) return
+        if (target !in episodes.indices) {
+            showToast(if (delta < 0) "已经是第 1 集了" else "已经是最后一集了")
+            return
+        }
+
+        // Fast path: seamless Media3 playlist seek when next episode is already attached
+        if (delta == +1 && player.hasNextMediaItem()) {
+            val nextIdxInPlayer = player.currentMediaItemIndex + 1
+            val nextTag = runCatching {
+                player.getMediaItemAt(nextIdxInPlayer).localConfiguration?.tag as? EpisodeMediaTag
+            }.getOrNull()
+            if (nextTag?.index == target) {
+                closeAllOverlays()
+                player.seekToNextMediaItem()
+                if (!isInBackground) {
+                    player.playWhenReady = true
+                }
+                return
+            }
+        }
+
         selectEpisode(target)
     }
 
     fun selectEpisode(index: Int) {
         if (index !in episodes.indices) return
         persistCurrentProgress(forceFinished = false)
-        _state.update { it.copy(showEpisodeDrawer = false) }
-        loadEpisode(index, applyResume = false)
+        closeAllOverlays()
+        loadEpisode(index, applyResume = false, showInitialBanner = true)
     }
 
     fun retryCurrent() {
-        loadEpisode(_state.value.currentIndex, applyResume = false)
+        loadEpisode(_state.value.currentIndex, applyResume = false, showInitialBanner = false)
     }
 
-    fun showHudTemporarily(autoHide: Boolean = true) {
-        _state.update { it.copy(showHud = true) }
-        hudAutoHideJob?.cancel()
-        if (autoHide) {
-            scheduleHudAutoHide()
+    private fun showSeekHudTemporarily() {
+        _state.update { it.copy(showSeekHud = true) }
+        seekHudHideJob?.cancel()
+        seekHudHideJob = scope.launch {
+            delay(3_000L)
+            _state.update { it.copy(showSeekHud = false) }
         }
     }
 
-    private fun scheduleHudAutoHide() {
-        hudAutoHideJob?.cancel()
-        hudAutoHideJob = scope.launch {
-            delay(3_800L)
-            if (_state.value.isPlaying && !_state.value.showEpisodeDrawer) {
-                _state.update { it.copy(showHud = false) }
+    private fun scheduleMenuAutoHide() {
+        menuAutoHideJob?.cancel()
+        menuAutoHideJob = scope.launch {
+            val waitMs = if (_state.value.activeSubPanel.isNotEmpty()) 9_000L else 6_000L
+            delay(waitMs)
+            if (player.isPlaying && !_state.value.showEpisodeDrawer) {
+                _state.update { it.copy(showMenuDock = false, activeSubPanel = "") }
             }
         }
     }
 
-    fun hideHud() {
-        hudAutoHideJob?.cancel()
-        _state.update { it.copy(showHud = false) }
+    private fun showEpisodeBanner(text: String) {
+        bannerHideJob?.cancel()
+        _state.update { it.copy(episodeBanner = text) }
+        bannerHideJob = scope.launch {
+            delay(1_800L)
+            _state.update { it.copy(episodeBanner = null) }
+        }
     }
 
-    fun setEpisodeDrawerVisible(visible: Boolean) {
-        hudAutoHideJob?.cancel()
-        _state.update {
-            it.copy(
-                showEpisodeDrawer = visible,
-                showHud = if (visible) true else !it.isPlaying
-            )
+    private fun showToast(text: String) {
+        toastHideJob?.cancel()
+        _state.update { it.copy(toastMessage = text) }
+        toastHideJob = scope.launch {
+            delay(2_000L)
+            _state.update { it.copy(toastMessage = null) }
         }
     }
 
     @OptIn(UnstableApi::class)
-    private fun loadEpisode(index: Int, applyResume: Boolean) {
+    private fun loadEpisode(index: Int, applyResume: Boolean, showInitialBanner: Boolean) {
         val episode = episodes.getOrNull(index) ?: return
         resolveJob?.cancel()
         preloadJob?.cancel()
+        bufferingDebounceJob?.cancel()
 
         val previousSession = activePlan?.session.orEmpty()
         activePlan = null
@@ -234,17 +523,21 @@ class PlaybackController(
         val stalePreloadSession = if (preloadedIndex != index) preloadedPlan?.session.orEmpty() else ""
         preloadedIndex = -1
         preloadedPlan = null
+        preloadedAttachedToPlayer = false
 
-        hudAutoHideJob?.cancel()
         _state.update {
             it.copy(
                 currentIndex = index,
                 isLoading = cachedPlan == null,
+                showBufferingIndicator = false,
                 errorMessage = null,
                 routeLabel = "",
-                showHud = false,
+                hasAlternativeRoute = false,
                 preloadedNext = false
             )
+        }
+        if (showInitialBanner) {
+            showEpisodeBanner("第 ${episode.number} 集")
         }
 
         if (previousSession.isNotEmpty() || stalePreloadSession.isNotEmpty()) {
@@ -256,7 +549,7 @@ class PlaybackController(
 
         if (cachedPlan != null && cachedPlan.url.isNotBlank()) {
             TramaDiagnostics.info("PLAYER", "命中预载秒播「${drama.title}」第 ${episode.number} 集 (${cachedPlan.prefetchedBytes / 1024} KB)")
-            startPlan(cachedPlan, episode, applyResume)
+            startPlan(cachedPlan, episode, index, applyResume)
             return
         }
 
@@ -264,7 +557,7 @@ class PlaybackController(
         resolveJob = scope.launch {
             try {
                 val plan = repository.resolvePlayback(drama, episode)
-                startPlan(plan, episode, applyResume)
+                startPlan(plan, episode, index, applyResume)
             } catch (err: Exception) {
                 TramaDiagnostics.error("PLAYER", "解析失败: ${err.message}", err)
                 _state.update {
@@ -278,7 +571,7 @@ class PlaybackController(
     }
 
     @OptIn(UnstableApi::class)
-    private fun startPlan(plan: PlaybackPlan, episode: Episode, applyResume: Boolean) {
+    private fun startPlan(plan: PlaybackPlan, episode: Episode, index: Int, applyResume: Boolean) {
         if (plan.url.isBlank()) {
             TramaDiagnostics.warn("PLAYER", "解析返回空播放地址")
             _state.update { it.copy(isLoading = false, errorMessage = "未获取到有效播放地址") }
@@ -287,9 +580,16 @@ class PlaybackController(
         activePlan = plan
         val routeText = if (plan.routeCount > 1) "线路 ${plan.routeIndex + 1}/${plan.routeCount}" else ""
         TramaDiagnostics.info("PLAYER", "起播就绪 ($routeText · local=${plan.local} · keyLen=${plan.decryptionKey.length})")
-        _state.update { it.copy(routeLabel = routeText, errorMessage = null) }
+        _state.update {
+            it.copy(
+                routeLabel = routeText,
+                hasAlternativeRoute = plan.hasAlternative,
+                errorMessage = null
+            )
+        }
 
-        val source = PlayerExoFactory.buildMediaSource(context, plan)
+        val tag = EpisodeMediaTag(index = index, episodeNumber = episode.number, plan = plan)
+        val source = PlayerExoFactory.buildMediaSource(context, plan, tag)
         player.setMediaSource(source)
         if (applyResume && !savedResumeApplied) {
             savedResumeApplied = true
@@ -299,7 +599,7 @@ class PlaybackController(
             }
         }
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = !isInBackground
     }
 
     private fun handlePlaybackError(reason: String) {
@@ -308,11 +608,11 @@ class PlaybackController(
         if (current != null && current.hasAlternative && episode != null) {
             resolveJob?.cancel()
             TramaDiagnostics.warn("PLAYER", "尝试自动切换备用线路 (当前 ${current.routeIndex + 1}/${current.routeCount})")
-            _state.update { it.copy(isLoading = true, errorMessage = "当前线路异常，正在切换备用线路...") }
+            showToast("当前线路异常，正在切换备用线路...")
             resolveJob = scope.launch {
                 try {
                     val nextPlan = repository.fallbackPlayback(current)
-                    startPlan(nextPlan, episode, applyResume = false)
+                    startPlan(nextPlan, episode, _state.value.currentIndex, applyResume = false)
                 } catch (err: Exception) {
                     TramaDiagnostics.error("PLAYER", "备用线路切换失败", err)
                     _state.update {
@@ -328,25 +628,59 @@ class PlaybackController(
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun scheduleNextPreload() {
         val nextIndex = _state.value.currentIndex + 1
         val nextEpisode = episodes.getOrNull(nextIndex) ?: return
-        if (preloadedIndex == nextIndex && preloadedPlan != null) return
+        if (preloadedIndex == nextIndex && preloadedPlan != null) {
+            if (libraryStore.settings.value.autoPlayNext && !preloadedAttachedToPlayer) {
+                attachPreloadedToPlayerIfReady()
+            }
+            return
+        }
         preloadJob?.cancel()
         preloadJob = scope.launch {
-            delay(600L)
+            delay(500L)
             val plan = repository.preloadNext(drama, nextEpisode)
-            if (plan != null && plan.url.isNotBlank()) {
+            if (plan != null && plan.url.isNotBlank() && _state.value.currentIndex + 1 == nextIndex) {
                 val stale = preloadedPlan?.session.orEmpty()
                 preloadedIndex = nextIndex
                 preloadedPlan = plan
+                preloadedAttachedToPlayer = false
+                if (libraryStore.settings.value.autoPlayNext) {
+                    attachPreloadedToPlayerIfReady()
+                }
                 _state.update { it.copy(preloadedNext = true) }
-                TramaDiagnostics.info("PLAYER", "预载完成: 第 ${nextEpisode.number} 集 (${plan.prefetchedBytes / 1024} KB)")
+                TramaDiagnostics.info("PLAYER", "预载并入队完成: 第 ${nextEpisode.number} 集 (${plan.prefetchedBytes / 1024} KB)")
                 if (stale.isNotEmpty() && stale != plan.session) {
                     launch(Dispatchers.IO) { repository.releaseSession(stale) }
                 }
             }
         }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun attachPreloadedToPlayerIfReady() {
+        val plan = preloadedPlan ?: return
+        val nextIndex = preloadedIndex
+        val nextEpisode = episodes.getOrNull(nextIndex) ?: return
+        if (nextIndex != _state.value.currentIndex + 1 || preloadedAttachedToPlayer) return
+
+        detachQueuedTailFromPlayer()
+        val tag = EpisodeMediaTag(index = nextIndex, episodeNumber = nextEpisode.number, plan = plan)
+        val nextSource = PlayerExoFactory.buildMediaSource(context, plan, tag)
+        runCatching {
+            player.addMediaSource(nextSource)
+            preloadedAttachedToPlayer = true
+        }
+    }
+
+    private fun detachQueuedTailFromPlayer() {
+        val curIdx = player.currentMediaItemIndex
+        if (curIdx >= 0 && player.mediaItemCount > curIdx + 1) {
+            runCatching { player.removeMediaItems(curIdx + 1, player.mediaItemCount) }
+        }
+        preloadedAttachedToPlayer = false
     }
 
     private fun startHeartbeat() {
@@ -356,10 +690,12 @@ class PlaybackController(
                 delay(500L)
                 val pos = player.currentPosition.coerceAtLeast(0L)
                 val dur = player.duration.coerceAtLeast(0L)
-                if (_state.value.showHud) {
-                    _progress.value = PlaybackProgress(pos, dur)
+                val buf = player.bufferedPosition.coerceAtLeast(0L)
+                val st = _state.value
+                if (st.showSeekHud || st.showMenuDock) {
+                    _progress.value = PlaybackProgress(pos, dur, buf)
                 }
-                if (++tick % 10 == 0 && pos > 1_000L) {
+                if (++tick % 10 == 0 && pos > 1_000L && !isInBackground) {
                     persistCurrentProgress(forceFinished = false)
                 }
             }
@@ -367,7 +703,11 @@ class PlaybackController(
     }
 
     private fun persistCurrentProgress(forceFinished: Boolean) {
-        val episode = _state.value.currentEpisode ?: return
+        persistProgressForIndex(_state.value.currentIndex, forceFinished)
+    }
+
+    private fun persistProgressForIndex(index: Int, forceFinished: Boolean) {
+        val episode = episodes.getOrNull(index) ?: return
         val dur = player.duration.coerceAtLeast(0L)
         val pos = if (forceFinished && dur > 0L) dur else player.currentPosition.coerceAtLeast(0L)
         libraryStore.recordProgress(
@@ -387,9 +727,14 @@ class PlaybackController(
         val preSession = preloadedPlan?.session.orEmpty()
         preloadedPlan = null
         preloadedIndex = -1
+        preloadedAttachedToPlayer = false
         resolveJob?.cancel()
         preloadJob?.cancel()
-        hudAutoHideJob?.cancel()
+        seekHudHideJob?.cancel()
+        menuAutoHideJob?.cancel()
+        bufferingDebounceJob?.cancel()
+        bannerHideJob?.cancel()
+        toastHideJob?.cancel()
         player.removeListener(playerListener)
         player.release()
         scope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
@@ -402,5 +747,10 @@ class PlaybackController(
 
     companion object {
         private const val SWITCH_THROTTLE_MS = 160L
+        private const val BUFFERING_DEBOUNCE_MS = 650L
+
+        fun formatSpeed(speed: Float): String {
+            return if (speed % 1f == 0f) "${speed.toInt()}.0x" else "${speed}x"
+        }
     }
 }

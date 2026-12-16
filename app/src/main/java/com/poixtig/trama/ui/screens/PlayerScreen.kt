@@ -1,21 +1,21 @@
 package com.poixtig.trama.ui.screens
 
 import android.view.ViewGroup
-import androidx.annotation.OptIn
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,10 +27,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,13 +42,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,9 +54,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -66,16 +68,19 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
 import com.poixtig.trama.di.TramaContainer
+import com.poixtig.trama.domain.model.AspectMode
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.Episode
 import com.poixtig.trama.player.PlaybackProgress
 import com.poixtig.trama.player.PlaybackUiState
 import com.poixtig.trama.player.PlayerKeyHandler
 import com.poixtig.trama.ui.components.EpisodeGroupedGrid
+import com.poixtig.trama.ui.components.PlayerOverlayMenu
+import com.poixtig.trama.ui.components.formatDurationMs
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import java.util.Locale
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -87,23 +92,46 @@ fun PlayerScreen(
     onExit: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val controller = remember(drama.id, initialIndex) {
         container.createPlaybackController(drama, episodes, initialIndex)
     }
     val state by controller.state.collectAsState()
     val settings by container.libraryStore.settings.collectAsState()
-    val focusRequester = remember { FocusRequester() }
+    val favorites by container.libraryStore.favorites.collectAsState()
+    val isFavorite = favorites.any { it.id == drama.id }
+
+    val rootFocusRequester = remember { FocusRequester() }
+    val dockPrimaryFocus = remember { FocusRequester() }
     val drawerFocusRequester = remember { FocusRequester() }
+
     var showExitHint by remember { mutableStateOf(false) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    // Strict background lifecycle guard: pause immediately on ON_PAUSE / ON_STOP, never auto-play in background
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> controller.onBackgrounded()
+                Lifecycle.Event.ON_RESUME -> controller.onForegrounded()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val handleBack = remember(controller, onExit) {
         {
             val cur = controller.state.value
             val curSettings = container.libraryStore.settings.value
             when {
+                cur.activeSubPanel.isNotEmpty() -> controller.setActiveSubPanel("")
                 cur.showEpisodeDrawer -> controller.setEpisodeDrawerVisible(false)
-                curSettings.backHidesHudFirst && cur.showHud -> controller.hideHud()
+                cur.showMenuDock -> controller.closeAllOverlays()
+                curSettings.backHidesHudFirst && cur.showSeekHud -> controller.hideSeekHud()
                 cur.errorMessage != null -> onExit()
                 else -> {
                     val now = System.currentTimeMillis()
@@ -132,24 +160,39 @@ fun PlayerScreen(
         onDispose { controller.release() }
     }
 
-    LaunchedEffect(state.showEpisodeDrawer) {
-        if (state.showEpisodeDrawer) {
-            delay(80L)
-            runCatching { drawerFocusRequester.requestFocus() }
-        } else {
-            runCatching { focusRequester.requestFocus() }
+    // Deterministic focus handoff between full-screen root, bottom dock, and episode drawer
+    LaunchedEffect(state.showEpisodeDrawer, state.showMenuDock) {
+        when {
+            state.showEpisodeDrawer -> {
+                delay(70L)
+                runCatching { drawerFocusRequester.requestFocus() }
+            }
+            state.showMenuDock -> {
+                delay(70L)
+                runCatching { dockPrimaryFocus.requestFocus() }
+            }
+            else -> {
+                delay(40L)
+                runCatching { rootFocusRequester.requestFocus() }
+            }
         }
+    }
+
+    val targetResizeMode = if (settings.resolvedAspectMode == AspectMode.FILL) {
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    } else {
+        AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .focusRequester(focusRequester)
+            .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { keyHandler.onKeyEvent(it) }
     ) {
-        // Low-RAM (120x213) ambient poster backdrop + cinematic dark vignette (zero GPU blur stall)
+        // Low-RAM (120x213) ambient poster backdrop + cinematic dark vignette
         if (settings.ambientBackdrop && drama.cover.isNotBlank()) {
             val ambientReq = remember(drama.cover) {
                 ImageRequest.Builder(context)
@@ -180,8 +223,10 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = targetResizeMode
                     keepScreenOn = true
+                    setKeepContentOnPlayerReset(true)
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -193,33 +238,90 @@ fun PlayerScreen(
                 if (view.player != controller.player) {
                     view.player = controller.player
                 }
+                if (view.resizeMode != targetResizeMode) {
+                    view.resizeMode = targetResizeMode
+                }
             },
             modifier = Modifier.fillMaxSize()
         )
 
-        if (state.isLoading || state.isBuffering) {
+        // Initial cold-load only (never shown on preloaded seamless transitions)
+        if (state.isLoading && state.errorMessage == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
-                        .tramaLiquidGlassPanel(shape = RoundedCornerShape(20.dp))
-                        .padding(horizontal = 28.dp, vertical = 20.dp)
+                        .tramaLiquidGlassPanel(shape = RoundedCornerShape(999.dp))
+                        .padding(horizontal = 22.dp, vertical = 12.dp)
                 ) {
-                    CircularProgressIndicator(color = TramaPalette.PureWhite)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    CircularProgressIndicator(
+                        color = TramaPalette.PureWhite,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Text(
-                        text = if (state.isLoading) {
-                            "正在加载第 ${state.currentEpisode?.number ?: (state.currentIndex + 1)} 集..."
-                        } else {
-                            "正在缓冲视频..."
-                        },
+                        text = "正在加载第 ${state.currentEpisode?.number ?: (state.currentIndex + 1)} 集...",
                         color = TramaPalette.TextPrimary,
-                        fontSize = 15.sp
+                        fontSize = 14.sp
                     )
                 }
             }
         }
 
+        // Non-blocking debounced (>650ms) corner buffering pill: never blocks center frame
+        AnimatedVisibility(
+            visible = state.showBufferingIndicator && !state.isLoading && state.errorMessage == null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 28.dp, bottom = if (state.showMenuDock) 172.dp else 28.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = TramaPalette.PureWhite,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "缓冲中",
+                    color = TramaPalette.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        // Subtle 1.8s top-left episode pill on seamless switch
+        AnimatedVisibility(
+            visible = !state.episodeBanner.isNullOrBlank() && !state.showMenuDock && !state.showEpisodeDrawer,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(240)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 28.dp, top = 24.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(999.dp))
+                    .padding(horizontal = 16.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = state.episodeBanner.orEmpty(),
+                    color = TramaPalette.PureWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Error overlay
         state.errorMessage?.let { msg ->
             if (!state.isLoading) {
                 Box(
@@ -241,7 +343,7 @@ fun PlayerScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "按 确认键(OK) 重试 · 按 上/下 切换分集 · 按 返回键 退出",
+                            text = "按 确认键(OK) 重试 · 按 上/下 切换分集 · 按 菜单键 切线路",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TramaPalette.TextSecondary
                         )
@@ -250,6 +352,7 @@ fun PlayerScreen(
             }
         }
 
+        // 3.0x long-press boost capsule
         AnimatedVisibility(
             visible = state.isBoostSpeed,
             enter = fadeIn(),
@@ -272,28 +375,46 @@ fun PlayerScreen(
             }
         }
 
-        // Floating Liquid Glass HUD (shown only on user pause, seek, or MENU; slides aside when episode drawer opens)
-        val hudEndPadding by animateDpAsState(
-            targetValue = if (state.showEpisodeDrawer) 476.dp else 36.dp,
-            animationSpec = tween(200, easing = FastOutSlowInEasing),
-            label = "hud_end_padding"
-        )
+        // Lightweight action toast (speed/favorite/route/auto-play feedback)
         AnimatedVisibility(
-            visible = state.showHud,
-            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
-            exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 },
+            visible = !state.toastMessage.isNullOrBlank(),
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(180)),
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 36.dp, end = hudEndPadding, top = 24.dp, bottom = 24.dp)
+                .align(Alignment.TopCenter)
+                .padding(top = if (state.isBoostSpeed) 76.dp else 28.dp)
         ) {
-            PlayerHudCapsule(
-                state = state,
-                progressFlow = controller.progress
-            )
+            Box(
+                modifier = Modifier
+                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(999.dp), elevated = true)
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = state.toastMessage.orEmpty(),
+                    color = TramaPalette.PureWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
 
+        // Minimal bottom seek bar (LEFT/RIGHT only, zero clutter)
+        MinimalSeekBarOverlay(
+            state = state,
+            progressFlow = controller.progress
+        )
+
+        // Onda-inspired interactive bottom control dock + upward secondary sub-panels
+        PlayerOverlayMenu(
+            state = state,
+            settings = settings,
+            isFavorite = isFavorite,
+            progressFlow = controller.progress,
+            controller = controller,
+            dockPrimaryFocus = dockPrimaryFocus
+        )
+
+        // Double-back exit hint
         AnimatedVisibility(
             visible = showExitHint,
             enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
@@ -319,6 +440,7 @@ fun PlayerScreen(
             }
         }
 
+        // Right-side 30-episode grouped selector drawer
         AnimatedVisibility(
             visible = state.showEpisodeDrawer,
             enter = slideInHorizontally { it },
@@ -329,22 +451,35 @@ fun PlayerScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(440.dp)
+                    .width(430.dp)
                     .fillMaxHeight()
                     .focusGroup()
                     .tramaLiquidGlassPanel(shape = RoundedCornerShape(24.dp), elevated = true)
-                    .padding(24.dp)
+                    .padding(22.dp)
             ) {
-                Text(
-                    text = "选集 (${state.episodes.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TramaPalette.PureWhite
-                )
-                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "选集 (${state.episodes.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TramaPalette.PureWhite
+                    )
+                    Text(
+                        text = "第 ${state.currentEpisode?.number ?: (state.currentIndex + 1)} 集",
+                        fontSize = 13.sp,
+                        color = TramaPalette.TextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
                 EpisodeGroupedGrid(
                     episodes = state.episodes,
                     currentIndex = state.currentIndex,
+                    watchedUpToIndex = state.currentIndex - 1,
                     columns = 5,
+                    pageSize = 30,
                     onSelectIndex = { controller.selectEpisode(it) },
                     firstItemFocusRequester = drawerFocusRequester,
                     modifier = Modifier.fillMaxSize()
@@ -355,90 +490,73 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun PlayerHudCapsule(
+private fun androidx.compose.foundation.layout.BoxScope.MinimalSeekBarOverlay(
     state: PlaybackUiState,
     progressFlow: StateFlow<PlaybackProgress>
 ) {
     val progress by progressFlow.collectAsState()
-    Column(
+    AnimatedVisibility(
+        visible = state.showSeekHud && !state.showMenuDock && !state.showEpisodeDrawer,
+        enter = fadeIn(tween(160)) + slideInVertically(tween(160)) { it / 2 },
+        exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
         modifier = Modifier
+            .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp), elevated = true)
-            .padding(horizontal = 28.dp, vertical = 20.dp)
+            .padding(horizontal = 36.dp, vertical = 22.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Column {
-                Text(
-                    text = state.drama.title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TramaPalette.PureWhite
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                val epNum = state.currentEpisode?.number ?: (state.currentIndex + 1)
-                val infoParts = listOf(
-                    "第 $epNum / ${state.episodes.size} 集",
-                    "${state.speed}x",
-                    state.routeLabel,
-                    if (state.preloadedNext) "下一集已预载" else "",
-                    if (!state.isPlaying && !state.isLoading) "已暂停" else ""
-                ).filter { it.isNotBlank() }.joinToString(" · ")
-                Text(
-                    text = infoParts,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TramaPalette.TextSecondary
-                )
-            }
-
-            Text(
-                text = "上下切集 · 长按右键 3x · 菜单键选集",
-                style = MaterialTheme.typography.labelMedium,
-                color = TramaPalette.TextSecondary
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        val fraction = if (progress.durationMs > 0L) {
-            (progress.positionMs.toFloat() / progress.durationMs.toFloat()).coerceIn(0f, 1f)
-        } else 0f
-
-        LinearProgressIndicator(
-            progress = { fraction },
-            color = TramaPalette.PureWhite,
-            trackColor = Color(0x3DFFFFFF),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+                .tramaLiquidGlassPanel(shape = RoundedCornerShape(18.dp), elevated = true)
+                .padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = formatTimeMs(progress.positionMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = TramaPalette.TextPrimary
-            )
-            Text(
-                text = formatTimeMs(progress.durationMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = TramaPalette.TextSecondary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val epNum = state.currentEpisode?.number ?: (state.currentIndex + 1)
+                Text(
+                    text = "${state.drama.title} · 第 $epNum 集",
+                    color = TramaPalette.PureWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "${formatDurationMs(progress.positionMs)} / ${formatDurationMs(progress.durationMs)}",
+                    color = TramaPalette.PureWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            val dur = progress.durationMs.coerceAtLeast(1L)
+            val fraction = (progress.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            val bufFraction = (progress.bufferedMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0x33FFFFFF))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(bufFraction)
+                        .background(Color(0x55FFFFFF))
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(fraction)
+                        .background(TramaPalette.PureWhite)
+                )
+            }
         }
     }
-}
-
-private fun formatTimeMs(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val min = totalSec / 60L
-    val sec = totalSec % 60L
-    return String.format(Locale.US, "%02d:%02d", min, sec)
 }

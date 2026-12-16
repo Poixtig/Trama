@@ -33,29 +33,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.size.Size
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.RankedDrama
 import com.poixtig.trama.domain.model.RankingBoard
 import com.poixtig.trama.domain.repository.DramaRepository
+import com.poixtig.trama.ui.components.TramaCoverImage
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaContentSurface
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import java.io.File
 
 private val DEFAULT_BOARDS = listOf(
     RankingBoard(id = "hongguo-hot", name = "总热播榜"),
@@ -69,7 +65,8 @@ fun RankingScreen(
     repository: DramaRepository,
     coreReady: Boolean,
     onOpenDrama: (Drama) -> Unit,
-    firstFocusRequester: FocusRequester? = null
+    firstFocusRequester: FocusRequester,
+    leftExitFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
@@ -196,7 +193,14 @@ fun RankingScreen(
                 var focused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
-                        .then(if (idx == 0 && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                        .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                        .then(
+                            if (idx == 0 && leftExitFocusRequester != null) {
+                                Modifier.focusProperties { left = leftExitFocusRequester }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .tramaFocusableGlass(
                             shape = RoundedCornerShape(999.dp),
                             selected = selected,
@@ -237,6 +241,13 @@ fun RankingScreen(
                         var retryFocused by remember { mutableStateOf(false) }
                         Box(
                             modifier = Modifier
+                                .then(
+                                    if (leftExitFocusRequester != null) {
+                                        Modifier.focusProperties { left = leftExitFocusRequester }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .tramaFocusableGlass(
                                     shape = RoundedCornerShape(12.dp),
                                     onFocusChange = { retryFocused = it },
@@ -263,10 +274,11 @@ fun RankingScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    itemsIndexed(items, key = { _, item -> "${activeBoardId}_${item.rank}_${item.drama.id}" }) { _, ranked ->
+                    itemsIndexed(items, key = { _, item -> "${activeBoardId}_${item.rank}_${item.drama.id}" }) { idx, ranked ->
                         RankingDramaRowCard(
                             ranked = ranked,
                             repository = repository,
+                            leftExitFocusRequester = if (idx % 2 == 0) leftExitFocusRequester else null,
                             onClick = { onOpenDrama(ranked.drama) }
                         )
                     }
@@ -280,15 +292,10 @@ fun RankingScreen(
 private fun RankingDramaRowCard(
     ranked: RankedDrama,
     repository: DramaRepository,
+    leftExitFocusRequester: FocusRequester?,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
-    var localCover by remember(ranked.drama.id) { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(ranked.drama.id) {
-        localCover = repository.resolveCoverPath(ranked.drama)
-    }
 
     val badgeColor = when (ranked.rank) {
         1 -> Color(0xFFE86A33)
@@ -300,6 +307,13 @@ private fun RankingDramaRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (leftExitFocusRequester != null) {
+                    Modifier.focusProperties { left = leftExitFocusRequester }
+                } else {
+                    Modifier
+                }
+            )
             .tramaContentSurface(shape = RoundedCornerShape(18.dp))
             .tramaFocusableGlass(
                 shape = RoundedCornerShape(18.dp),
@@ -319,19 +333,14 @@ private fun RankingDramaRowCard(
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF20222C))
         ) {
-            val model: Any? = localCover?.let { File(it) } ?: ranked.drama.cover.takeIf { it.isNotBlank() }
-            if (model != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(model)
-                        .size(Size(220, 300))
-                        .crossfade(160)
-                        .build(),
-                    contentDescription = ranked.drama.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            TramaCoverImage(
+                drama = ranked.drama,
+                repository = repository,
+                widthPx = 220,
+                heightPx = 300,
+                contentDescription = ranked.drama.title,
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -364,7 +373,7 @@ private fun RankingDramaRowCard(
 
             val metricText = ranked.metric.ifBlank { ranked.drama.heat }
             val metaLine = listOfNotNull(
-                metricText.takeIf { it.isNotBlank() }?.let { "🔥 $it" },
+                metricText.takeIf { it.isNotBlank() }?.let { "热度 $it" },
                 ranked.drama.category.takeIf { it.isNotBlank() },
                 ranked.drama.episodes.takeIf { it > 0 }?.let { "${it}集" }
             ).joinToString(" · ")
@@ -374,7 +383,7 @@ private fun RankingDramaRowCard(
                     text = metaLine,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (focused) Color(0xFF2C2C30) else Color(0xFFE8A468),
+                    color = if (focused) Color(0xFF2C2C30) else TramaPalette.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

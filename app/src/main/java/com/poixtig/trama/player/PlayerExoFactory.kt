@@ -22,18 +22,24 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+data class EpisodeMediaTag(
+    val index: Int,
+    val episodeNumber: Int,
+    val plan: PlaybackPlan
+)
+
 /**
  * Isolated Media3 ExoPlayer factory tuned specifically for 32-bit armeabi-v7a TVs
- * with 192 MB Dalvik heap: 12 MB buffer cap, 650 ms fast start, hardware-first decoding,
- * and native ClearKey CENC decryption for Hongguo encrypted MP4 streams.
+ * with 192 MB Dalvik heap: 12 MB buffer cap, fast start, hardware-first decoding,
+ * native ClearKey CENC decryption, and MediaItem tagging for gapless playlist transitions.
  */
 object PlayerExoFactory {
 
     private const val TARGET_BUFFER_BYTES = 12 * 1024 * 1024 // 12 MB strict cap for 192 MB TV heap
     private const val MIN_BUFFER_MS = 4_000
     private const val MAX_BUFFER_MS = 18_000
-    private const val PLAYBACK_BUFFER_MS = 400
-    private const val REBUFFER_MS = 900
+    private const val PLAYBACK_BUFFER_MS = 350
+    private const val REBUFFER_MS = 850
 
     @OptIn(UnstableApi::class)
     fun createPlayer(context: Context): ExoPlayer {
@@ -61,7 +67,11 @@ object PlayerExoFactory {
     }
 
     @OptIn(UnstableApi::class)
-    fun buildMediaSource(context: Context, plan: PlaybackPlan): MediaSource {
+    fun buildMediaSource(
+        context: Context,
+        plan: PlaybackPlan,
+        tag: EpisodeMediaTag? = null
+    ): MediaSource {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
@@ -127,7 +137,11 @@ object PlayerExoFactory {
             mediaSourceFactory.setDrmSessionManagerProvider { drmManager }
         }
 
-        return mediaSourceFactory.createMediaSource(MediaItem.fromUri(plan.url))
+        val mediaItem = MediaItem.Builder()
+            .setUri(plan.url)
+            .apply { if (tag != null) setTag(tag) }
+            .build()
+        return mediaSourceFactory.createMediaSource(mediaItem)
     }
 
     private fun decodeHexKey(hex: String): ByteArray? {

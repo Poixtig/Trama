@@ -1,6 +1,6 @@
 package com.poixtig.trama.ui
 
-import android.widget.Toast
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -20,29 +20,36 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.trama.di.TramaContainer
 import com.poixtig.trama.diagnostics.TramaDiagnostics
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.Episode
+import com.poixtig.trama.domain.model.WatchProgress
 import com.poixtig.trama.ui.components.NavTab
 import com.poixtig.trama.ui.components.SidebarNav
 import com.poixtig.trama.ui.components.TramaExitConfirmDialog
@@ -55,11 +62,15 @@ import com.poixtig.trama.ui.screens.LibraryScreen
 import com.poixtig.trama.ui.screens.PlayerScreen
 import com.poixtig.trama.ui.screens.RankingScreen
 import com.poixtig.trama.ui.screens.SearchScreen
+import com.poixtig.trama.ui.screens.SearchUiState
 import com.poixtig.trama.ui.screens.SettingsScreen
 import com.poixtig.trama.ui.theme.LocalReduceMotion
 import com.poixtig.trama.ui.theme.TramaPalette
+import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 import com.poixtig.trama.updater.UpdateCheckResult
 import com.poixtig.trama.updater.UpdateInfo
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private sealed interface TramaRoute {
     data object Main : TramaRoute
@@ -78,7 +89,7 @@ fun TramaApp(
     container: TramaContainer,
     onExitApp: () -> Unit
 ) {
-    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
     var activeTab by remember { mutableStateOf(NavTab.HOME) }
     var route by remember { mutableStateOf<TramaRoute>(TramaRoute.Main) }
@@ -88,10 +99,23 @@ fun TramaApp(
     var initError by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var showExitDialog by remember { mutableStateOf(false) }
-    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    var quickResumeMessage by remember { mutableStateOf<String?>(null) }
+    var isMainFocused by remember { mutableStateOf(false) }
 
+    // Hoisted search state survives Detail/Player navigation roundtrips
+    val searchUiState = remember { SearchUiState() }
+
+    // Isolated per-tab FocusRequesters prevent AnimatedContent focus collisions
     val sidebarFocusRequester = remember { FocusRequester() }
-    val contentFocusRequester = remember { FocusRequester() }
+    val tabFocusMap = remember { NavTab.entries.associateWith { FocusRequester() } }
+    val activeContentFocusRequester = tabFocusMap.getValue(activeTab)
+
+    fun restoreMainFocus() {
+        val ok = runCatching { activeContentFocusRequester.requestFocus(); true }.getOrDefault(false)
+        if (!ok) {
+            runCatching { sidebarFocusRequester.requestFocus() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         runCatching {
@@ -110,9 +134,26 @@ fun TramaApp(
 
     LaunchedEffect(coreReady) {
         if (!coreReady) return@LaunchedEffect
+        delay(90L)
+        restoreMainFocus()
         val res = container.updateChecker.checkForUpdate()
         if (res is UpdateCheckResult.Available) {
             pendingUpdate = res.info
+        }
+    }
+
+    val mainInteractive = coreReady && route is TramaRoute.Main && pendingUpdate == null && !showExitDialog
+    val detailInteractive = route is TramaRoute.Detail && pendingUpdate == null && !showExitDialog
+    val diagInteractive = route is TramaRoute.Diagnostics && pendingUpdate == null && !showExitDialog
+    val playerInteractive = route is TramaRoute.Player && pendingUpdate == null && !showExitDialog
+
+    // Deterministically restore focus whenever returning to Main from Detail/Diagnostics/Dialogs
+    LaunchedEffect(mainInteractive) {
+        if (mainInteractive) {
+            delay(90L)
+            if (!isMainFocused) {
+                restoreMainFocus()
+            }
         }
     }
 
@@ -140,6 +181,30 @@ fun TramaApp(
         route = det
     }
 
+    // Short-drama express resume from Watch History: jump straight into PlayerScreen
+    val quickResumeDrama: (WatchProgress) -> Unit = { progress ->
+        scope.launch {
+            quickResumeMessage = "正在续播《${progress.drama.title}》第 ${progress.episodeNumber} 集..."
+            runCatching { container.dramaRepository.detail(progress.drama, forceRefresh = false) }
+                .onSuccess { loaded ->
+                    quickResumeMessage = null
+                    if (loaded.episodes.isNotEmpty()) {
+                        val idx = loaded.episodes.indexOfFirst { it.number == progress.episodeNumber }.coerceAtLeast(0)
+                        lastDetail = TramaRoute.Detail(loaded.drama)
+                        val playerRoute = TramaRoute.Player(loaded.drama, loaded.episodes, idx)
+                        lastPlayer = playerRoute
+                        route = playerRoute
+                    } else {
+                        openDrama(progress.drama)
+                    }
+                }
+                .onFailure {
+                    quickResumeMessage = null
+                    openDrama(progress.drama)
+                }
+        }
+    }
+
     val enterTransition = if (reduceMotion) {
         fadeIn(tween(80))
     } else {
@@ -157,15 +222,28 @@ fun TramaApp(
         colors = listOf(Color(0xFF14141A), TramaPalette.ObsidianBg, Color(0xFF060608))
     )
 
-    val mainInteractive = route is TramaRoute.Main && pendingUpdate == null
-    val detailInteractive = route is TramaRoute.Detail && pendingUpdate == null
-    val diagInteractive = route is TramaRoute.Diagnostics && pendingUpdate == null
-    val playerInteractive = route is TramaRoute.Player && pendingUpdate == null
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ambientCanvas)
+            .onPreviewKeyEvent { ev ->
+                // Global focus recovery safety net: if Main is active but focus ever drifted away,
+                // rescue focus immediately on any D-pad press so remote never feels dead.
+                if (mainInteractive && !isMainFocused && ev.type == KeyEventType.KeyDown) {
+                    val code = ev.nativeKeyEvent.keyCode
+                    if (code == AndroidKeyEvent.KEYCODE_DPAD_UP ||
+                        code == AndroidKeyEvent.KEYCODE_DPAD_DOWN ||
+                        code == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
+                        code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT ||
+                        code == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
+                        code == AndroidKeyEvent.KEYCODE_ENTER
+                    ) {
+                        restoreMainFocus()
+                        return@onPreviewKeyEvent true
+                    }
+                }
+                false
+            }
     ) {
         when {
             initError != null -> {
@@ -188,6 +266,7 @@ fun TramaApp(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
+                        .onFocusChanged { isMainFocused = it.hasFocus }
                         .focusProperties {
                             enter = { if (mainInteractive) FocusRequester.Default else FocusRequester.Cancel }
                         }
@@ -196,7 +275,7 @@ fun TramaApp(
                         activeTab = activeTab,
                         onSelectTab = { activeTab = it },
                         sidebarFocusRequester = sidebarFocusRequester,
-                        contentFocusRequester = contentFocusRequester
+                        contentFocusRequester = activeContentFocusRequester
                     )
 
                     Box(modifier = Modifier.weight(1f)) {
@@ -206,46 +285,55 @@ fun TramaApp(
                                 if (reduceMotion) {
                                     fadeIn(tween(70)) togetherWith fadeOut(tween(50))
                                 } else {
-                                    (fadeIn(tween(190, easing = FastOutSlowInEasing)) +
-                                        slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 28 }) togetherWith
-                                        fadeOut(tween(120, easing = FastOutSlowInEasing))
+                                    (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                                        slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 28 }) togetherWith
+                                        fadeOut(tween(110, easing = FastOutSlowInEasing))
                                 }
                             },
                             label = "trama_tab_switch"
                         ) { tab ->
+                            val tabFocus = tabFocusMap.getValue(tab)
                             when (tab) {
                                 NavTab.HOME -> HomeScreen(
                                     repository = container.dramaRepository,
                                     coreReady = coreReady,
                                     onOpenDrama = openDrama,
-                                    firstFocusRequester = contentFocusRequester
+                                    firstFocusRequester = tabFocus,
+                                    leftExitFocusRequester = sidebarFocusRequester
                                 )
 
                                 NavTab.RANKING -> RankingScreen(
                                     repository = container.dramaRepository,
                                     coreReady = coreReady,
                                     onOpenDrama = openDrama,
-                                    firstFocusRequester = contentFocusRequester
+                                    firstFocusRequester = tabFocus,
+                                    leftExitFocusRequester = sidebarFocusRequester
                                 )
 
                                 NavTab.CATEGORY -> CategoryScreen(
                                     repository = container.dramaRepository,
                                     coreReady = coreReady,
                                     onOpenDrama = openDrama,
-                                    firstFocusRequester = contentFocusRequester
+                                    firstFocusRequester = tabFocus,
+                                    leftExitFocusRequester = sidebarFocusRequester
                                 )
 
                                 NavTab.SEARCH -> SearchScreen(
                                     repository = container.dramaRepository,
+                                    libraryStore = container.libraryStore,
+                                    uiState = searchUiState,
                                     onOpenDrama = openDrama,
-                                    firstFocusRequester = contentFocusRequester
+                                    firstFocusRequester = tabFocus,
+                                    leftExitFocusRequester = sidebarFocusRequester
                                 )
 
                                 NavTab.LIBRARY -> LibraryScreen(
                                     repository = container.dramaRepository,
                                     libraryStore = container.libraryStore,
                                     onOpenDrama = openDrama,
-                                    firstFocusRequester = contentFocusRequester
+                                    onQuickResumeDrama = quickResumeDrama,
+                                    firstFocusRequester = tabFocus,
+                                    leftExitFocusRequester = sidebarFocusRequester
                                 )
 
                                 NavTab.SETTINGS -> SettingsScreen(
@@ -255,7 +343,8 @@ fun TramaApp(
                                         route = TramaRoute.Diagnostics
                                     },
                                     onUpdateAvailable = { pendingUpdate = it },
-                                    firstFocusRequester = contentFocusRequester
+                                    firstFocusRequester = tabFocus,
+                                    leftExitFocusRequester = sidebarFocusRequester
                                 )
                             }
                         }
@@ -280,6 +369,7 @@ fun TramaApp(
                                 drama = current.drama,
                                 repository = container.dramaRepository,
                                 libraryStore = container.libraryStore,
+                                isInteractive = detailInteractive,
                                 onPlay = { d, eps, idx ->
                                     TramaDiagnostics.info("NAV", "起播《${d.title}》第 ${eps.getOrNull(idx)?.number ?: (idx + 1)} 集")
                                     val p = TramaRoute.Player(d, eps, idx)
@@ -337,6 +427,28 @@ fun TramaApp(
                         }
                     }
                 }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !quickResumeMessage.isNullOrBlank(),
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(140)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 36.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(999.dp), elevated = true)
+                    .padding(horizontal = 22.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = quickResumeMessage.orEmpty(),
+                    color = TramaPalette.PureWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
 

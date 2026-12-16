@@ -1,21 +1,27 @@
 package com.poixtig.trama.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,64 +40,76 @@ import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
 
 /**
- * Reusable 50-episode grouped selector for both DetailScreen and PlayerScreen drawer.
- * Includes safe contentPadding to prevent 1.04x focus-scale clipping and optional
- * deterministic D-Pad focus bridge hooks for two-column TV layouts.
+ * Reusable 30-episode grouped selector tailored for 60-120 episode short dramas.
+ * Supports watched/current progress indicators, automatic group sync, and deterministic
+ * left-exit focus bridge for two-column TV layouts.
  */
 @Composable
 fun EpisodeGroupedGrid(
     episodes: List<Episode>,
     currentIndex: Int,
+    watchedUpToIndex: Int = -1,
     columns: Int = 6,
+    pageSize: Int = 30,
     onSelectIndex: (Int) -> Unit,
     firstItemFocusRequester: FocusRequester? = null,
     leftExitFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
-    val pageSize = 50
-    val totalGroups = ((episodes.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+    val safePageSize = pageSize.coerceAtLeast(10)
+    val totalGroups = ((episodes.size + safePageSize - 1) / safePageSize).coerceAtLeast(1)
     var selectedGroup by remember(episodes.size, currentIndex) {
-        mutableIntStateOf((currentIndex / pageSize).coerceIn(0, totalGroups - 1))
+        mutableIntStateOf((currentIndex / safePageSize).coerceIn(0, totalGroups - 1))
     }
+    val gridState = rememberLazyGridState()
+    val gridFirstFocus = remember { FocusRequester() }
 
-    val startIdx = selectedGroup * pageSize
-    val endIdx = (startIdx + pageSize).coerceAtMost(episodes.size)
+    val startIdx = selectedGroup * safePageSize
+    val endIdx = (startIdx + safePageSize).coerceAtMost(episodes.size)
     val visibleSlice = if (startIdx < endIdx) episodes.subList(startIdx, endIdx) else emptyList()
+
+    LaunchedEffect(selectedGroup) {
+        runCatching { gridState.scrollToItem(0) }
+    }
 
     Column(modifier = modifier) {
         if (totalGroups > 1) {
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(totalGroups) { groupIdx ->
-                    val from = groupIdx * pageSize + 1
-                    val to = ((groupIdx + 1) * pageSize).coerceAtMost(episodes.size)
+                    val from = groupIdx * safePageSize + 1
+                    val to = ((groupIdx + 1) * safePageSize).coerceAtMost(episodes.size)
+                    val isSelected = groupIdx == selectedGroup
                     var focused by remember { mutableIntStateOf(0) }
                     Box(
                         modifier = Modifier
-                            .then(
+                            .focusProperties {
                                 if (groupIdx == 0 && leftExitFocusRequester != null) {
-                                    Modifier.focusProperties { left = leftExitFocusRequester }
-                                } else {
-                                    Modifier
+                                    left = leftExitFocusRequester
                                 }
-                            )
+                                down = gridFirstFocus
+                            }
                             .tramaFocusableGlass(
                                 shape = RoundedCornerShape(10.dp),
-                                selected = groupIdx == selectedGroup,
+                                selected = isSelected,
                                 onFocusChange = { focused = if (it) 1 else 0 },
                                 onClick = { selectedGroup = groupIdx }
                             )
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 13.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "$from-$to",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (focused == 1) TramaPalette.PureBlack else TramaPalette.PureWhite
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected || focused == 1) FontWeight.SemiBold else FontWeight.Medium,
+                            color = when {
+                                focused == 1 -> TramaPalette.PureBlack
+                                isSelected -> TramaPalette.PureWhite
+                                else -> TramaPalette.TextSecondary
+                            }
                         )
                     }
                 }
@@ -99,6 +118,7 @@ fun EpisodeGroupedGrid(
         }
 
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(columns),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -106,15 +126,18 @@ fun EpisodeGroupedGrid(
             modifier = Modifier.fillMaxWidth()
         ) {
             val currentInSlice = currentIndex in startIdx until endIdx
-            itemsIndexed(visibleSlice) { localIdx, episode ->
+            itemsIndexed(visibleSlice, key = { localIdx, ep -> "${startIdx + localIdx}_${ep.number}" }) { localIdx, episode ->
                 val absoluteIdx = startIdx + localIdx
                 val isCurrent = absoluteIdx == currentIndex
+                val isWatched = watchedUpToIndex >= 0 && absoluteIdx <= watchedUpToIndex && !isCurrent
                 val isFocusTarget = if (currentInSlice) isCurrent else (localIdx == 0)
                 var focused by remember { mutableIntStateOf(0) }
                 val isFirstColumn = (localIdx % columns) == 0
+
                 Box(
                     modifier = Modifier
                         .height(44.dp)
+                        .then(if (localIdx == 0) Modifier.focusRequester(gridFirstFocus) else Modifier)
                         .then(
                             if (isFocusTarget && firstItemFocusRequester != null) {
                                 Modifier.focusRequester(firstItemFocusRequester)
@@ -132,18 +155,40 @@ fun EpisodeGroupedGrid(
                         .tramaFocusableGlass(
                             shape = RoundedCornerShape(10.dp),
                             selected = isCurrent,
+                            unfocusedBg = if (isWatched) Color(0xFF14141A) else Color(0xFF1B1B23),
                             onFocusChange = { focused = if (it) 1 else 0 },
                             onClick = { onSelectIndex(absoluteIdx) }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "${episode.number}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = if (isCurrent || focused == 1) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (focused == 1) TramaPalette.PureBlack else TramaPalette.PureWhite
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (isCurrent) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(
+                                        if (focused == 1) TramaPalette.PureBlack else TramaPalette.PureWhite,
+                                        CircleShape
+                                    )
+                            )
+                        }
+                        Text(
+                            text = "${episode.number}",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                fontWeight = if (isCurrent || focused == 1) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = when {
+                                focused == 1 -> TramaPalette.PureBlack
+                                isCurrent -> TramaPalette.PureWhite
+                                isWatched -> TramaPalette.TextMuted
+                                else -> TramaPalette.TextPrimary
+                            }
+                        )
+                    }
                 }
             }
         }

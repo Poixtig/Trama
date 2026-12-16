@@ -116,6 +116,16 @@ data class WatchProgress(
         get() = durationMs > 2_000L && positionMs >= durationMs - 2_000L
 }
 
+enum class AspectMode(val key: String, val label: String) {
+    FIT("fit", "原比例适应"),
+    FILL("fill", "全屏铺满裁剪");
+
+    companion object {
+        fun fromKey(key: String?): AspectMode =
+            entries.firstOrNull { it.key == key } ?: FIT
+    }
+}
+
 @Serializable
 data class AppSettings(
     val defaultPlaybackSpeed: Float = 1.0f,
@@ -124,5 +134,10 @@ data class AppSettings(
     val reduceTransparency: Boolean = false,
     val reduceMotion: Boolean = false,
     val backHidesHudFirst: Boolean = true,
-    val cacheLimitMb: Int = 128
-)
+    val cacheLimitMb: Int = 128,
+    val aspectMode: String = "fit",
+    val searchHistory: List<String> = emptyList()
+) {
+    val resolvedAspectMode: AspectMode
+        get() = AspectMode.fromKey(aspectMode)
+}

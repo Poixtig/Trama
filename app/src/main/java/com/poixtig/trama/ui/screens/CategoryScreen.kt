@@ -30,6 +30,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,7 +49,8 @@ fun CategoryScreen(
     repository: DramaRepository,
     coreReady: Boolean,
     onOpenDrama: (Drama) -> Unit,
-    firstFocusRequester: FocusRequester? = null
+    firstFocusRequester: FocusRequester,
+    leftExitFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
@@ -125,7 +127,14 @@ fun CategoryScreen(
                 var focused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
-                        .then(if (idx == 0 && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                        .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                        .then(
+                            if (idx == 0 && leftExitFocusRequester != null) {
+                                Modifier.focusProperties { left = leftExitFocusRequester }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .tramaFocusableGlass(
                             shape = RoundedCornerShape(20.dp),
                             selected = cat.id == selectedCategory.id,
@@ -171,11 +180,12 @@ fun CategoryScreen(
                     contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(dramas, key = { idx, d -> "${d.id}_$idx" }) { _, drama ->
+                    itemsIndexed(dramas, key = { idx, d -> "${d.id}_$idx" }) { idx, drama ->
                         DramaPosterCard(
                             drama = drama,
-                            onResolveFallbackCover = { repository.resolveCoverPath(it) },
-                            onClick = { onOpenDrama(drama) }
+                            repository = repository,
+                            onClick = { onOpenDrama(drama) },
+                            leftExitFocusRequester = if (idx % 5 == 0) leftExitFocusRequester else null
                         )
                     }
                 }

@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,57 +27,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.size.Size
 import com.poixtig.trama.domain.model.Drama
+import com.poixtig.trama.domain.repository.DramaRepository
 import com.poixtig.trama.ui.theme.LocalReduceMotion
 import com.poixtig.trama.ui.theme.TramaPalette
-import java.io.File
 
 /**
- * 9:16 short-drama poster card with exact TV pixel downsampling (260x380 RGB_565),
- * crisp rim highlight, automatic Go HEIF cover fallback, single-node D-Pad focus,
- * and native TV sound feedback.
+ * 9:16 short-drama poster card backed by unified TramaCoverImage (LRU cache + throttled Go HEIC
+ * fallback), crisp rim highlight, deterministic left-bridge focus hook, and native TV sound feedback.
  */
 @Composable
 fun DramaPosterCard(
     drama: Drama,
+    repository: DramaRepository,
     badgeText: String? = null,
-    onResolveFallbackCover: (suspend (Drama) -> String?)? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
+    leftExitFocusRequester: FocusRequester? = null,
+    onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val view = LocalView.current
     val reduceMotion = LocalReduceMotion.current
     var focused by remember { mutableStateOf(false) }
-    var resolvedModel by remember(drama.id, drama.cover) { mutableStateOf<Any>(drama.cover) }
-    var attemptedFallback by remember(drama.id) { mutableStateOf(false) }
-
-    LaunchedEffect(drama.id, drama.cover) {
-        if (drama.cover.isBlank() && onResolveFallbackCover != null && !attemptedFallback) {
-            attemptedFallback = true
-            onResolveFallbackCover(drama)?.let { path ->
-                resolvedModel = File(path)
-            }
-        }
-    }
 
     val scale by animateFloatAsState(
         targetValue = if (focused && !reduceMotion) 1.045f else 1.0f,
@@ -96,18 +83,18 @@ fun DramaPosterCard(
         label = "poster_rim_bottom"
     )
 
-    val imageRequest = remember(resolvedModel) {
-        ImageRequest.Builder(context)
-            .data(resolvedModel)
-            .size(Size(260, 380))
-            .crossfade(140)
-            .build()
-    }
-
     var longPressTriggered by remember(drama.id) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(
+                if (leftExitFocusRequester != null) {
+                    Modifier.focusProperties { left = leftExitFocusRequester }
+                } else {
+                    Modifier
+                }
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -151,6 +138,7 @@ fun DramaPosterCard(
                     focused = nowFocused
                     if (nowFocused) {
                         view.playSoundEffect(SoundEffectConstants.NAVIGATION_RIGHT)
+                        onFocused?.invoke()
                     }
                 }
             }
@@ -172,27 +160,15 @@ fun DramaPosterCard(
                     shape = cardShape
                 )
         ) {
-            AsyncImage(
-                model = imageRequest,
+            TramaCoverImage(
+                drama = drama,
+                repository = repository,
+                widthPx = 260,
+                heightPx = 380,
                 contentDescription = drama.title,
-                contentScale = ContentScale.Crop,
-                onError = {
-                    if (!attemptedFallback && onResolveFallbackCover != null) {
-                        attemptedFallback = true
-                    }
-                },
                 modifier = Modifier.fillMaxSize()
             )
 
-            if (attemptedFallback && resolvedModel == drama.cover && onResolveFallbackCover != null) {
-                LaunchedEffect(attemptedFallback) {
-                    onResolveFallbackCover(drama)?.let { path ->
-                        resolvedModel = File(path)
-                    }
-                }
-            }
-
-            // Soft top glass sheen + bottom legibility vignette
             Box(
                 modifier = Modifier
                     .fillMaxSize()

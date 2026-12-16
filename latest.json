@@ -1,7 +1,7 @@
 {
-  "versionCode": 16,
-  "versionName": "1.0.15",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.15/Trama-v1.0.15-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.15/Trama-v1.0.15-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.15（补齐退出确认弹窗 + 影院配色去红统一）：\n1. 退出界面统一：首页按返回键不再弹出割裂的系统原生 Toast，升级为与更新弹窗同源的 400dp 影院黑曜石退出确认弹窗（默认聚焦「取消」防误触）；\n2. 配色去红优化：将更新报错、日志告警与崩溃标签中的刺眼正红（#EF4444）全部替换为影院暗光友好的暖琥珀金（#F59E0B），保持极简黑曜石黑白灰整体感。"
+  "versionCode": 17,
+  "versionName": "1.0.16",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.16/Trama-v1.0.16-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.16/Trama-v1.0.16-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.16（全站前端 UI/交互重构 + 无感连播 + 后台禁播 + 扫码搜剧）：\n1. 无感播放下一集：改用 Media3 原生播放队列预挂载与无缝切换（onMediaItemTransition），开启重置保留帧消除黑闪，缓冲提示 650ms 防抖并移除切集居中大转圈；\n2. 后台自动停播：播放页接入生命周期监听，切换后台立即暂停并拦截后台起播；\n3. 播放页交互菜单重构：参照欧达设计黑曜石极简液态玻璃底部播控坞与二级展开面板（选集/倍速/追剧/画面比例/切换线路/自动连播/从头播放），短按上下极速无感切集；\n4. TV 搜索系统升级：新增三栏零往返搜索（自研九宫格十字轮盘/全键盘+离线拼音引擎、搜索历史与热播推荐、局域网微信扫码搜剧）+ 分页结果与状态保持；\n5. 封面加载与详情页优化：统一封面组件（IPv4 优先 DNS + LRU 缓存 + 4 并发限流 HEIC 兜底）；短剧详情页支持一秒开播排队、30 集进度选集与观看历史一键直达续播；\n6. 全局焦点体系修复：每 Tab 独立焦点锚点、左侧确定性焦点桥接、路由返回自动恢复焦点与全局失焦急救网。"
 }

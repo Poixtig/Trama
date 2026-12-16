@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -58,7 +59,9 @@ fun LibraryScreen(
     repository: DramaRepository,
     libraryStore: LibraryStore,
     onOpenDrama: (Drama) -> Unit,
-    firstFocusRequester: FocusRequester? = null
+    onQuickResumeDrama: (WatchProgress) -> Unit,
+    firstFocusRequester: FocusRequester,
+    leftExitFocusRequester: FocusRequester? = null
 ) {
     val favorites by libraryStore.favorites.collectAsState()
     val history by libraryStore.history.collectAsState()
@@ -74,6 +77,9 @@ fun LibraryScreen(
         if (pendingDelete != null) {
             delay(60L)
             runCatching { deleteBtnFocusRequester.requestFocus() }
+        } else {
+            delay(50L)
+            runCatching { firstFocusRequester.requestFocus() }
         }
     }
 
@@ -95,7 +101,14 @@ fun LibraryScreen(
                         var focused by remember { mutableStateOf(false) }
                         Box(
                             modifier = Modifier
-                                .then(if (idx == 0 && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                                .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                                .then(
+                                    if (idx == 0 && leftExitFocusRequester != null) {
+                                        Modifier.focusProperties { left = leftExitFocusRequester }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .tramaFocusableGlass(
                                     shape = RoundedCornerShape(20.dp),
                                     selected = activeTab == idx,
@@ -116,7 +129,7 @@ fun LibraryScreen(
 
                 if (activeTab == 0 && history.isNotEmpty()) {
                     Text(
-                        text = "长按确认键可删除记录",
+                        text = "点击直接续播 · 长按确认键删除记录",
                         fontSize = 13.sp,
                         color = TramaPalette.TextSecondary
                     )
@@ -138,13 +151,14 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(history, key = { it.drama.id }) { entry ->
+                        itemsIndexed(history, key = { _, it -> it.drama.id }) { idx, entry ->
                             DramaPosterCard(
                                 drama = entry.drama,
-                                badgeText = "看至第${entry.episodeNumber}集",
-                                onResolveFallbackCover = { repository.resolveCoverPath(it) },
-                                onClick = { onOpenDrama(entry.drama) },
-                                onLongClick = { pendingDelete = entry }
+                                repository = repository,
+                                badgeText = "续播第${entry.episodeNumber}集",
+                                onClick = { onQuickResumeDrama(entry) },
+                                onLongClick = { pendingDelete = entry },
+                                leftExitFocusRequester = if (idx % 5 == 0) leftExitFocusRequester else null
                             )
                         }
                     }
@@ -162,11 +176,12 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(favorites, key = { it.id }) { drama ->
+                        itemsIndexed(favorites, key = { _, it -> it.id }) { idx, drama ->
                             DramaPosterCard(
                                 drama = drama,
-                                onResolveFallbackCover = { repository.resolveCoverPath(it) },
-                                onClick = { onOpenDrama(drama) }
+                                repository = repository,
+                                onClick = { onOpenDrama(drama) },
+                                leftExitFocusRequester = if (idx % 5 == 0) leftExitFocusRequester else null
                             )
                         }
                     }

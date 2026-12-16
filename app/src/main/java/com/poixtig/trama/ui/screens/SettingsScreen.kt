@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,7 @@ import com.poixtig.trama.data.cache.TramaCacheManager
 import com.poixtig.trama.di.TramaContainer
 import com.poixtig.trama.diagnostics.LogLevel
 import com.poixtig.trama.diagnostics.TramaDiagnostics
+import com.poixtig.trama.domain.model.AspectMode
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import com.poixtig.trama.updater.UpdateCheckResult
@@ -44,7 +46,8 @@ fun SettingsScreen(
     container: TramaContainer,
     onOpenDiagnostics: () -> Unit,
     onUpdateAvailable: (UpdateInfo) -> Unit,
-    firstFocusRequester: FocusRequester? = null
+    firstFocusRequester: FocusRequester,
+    leftExitFocusRequester: FocusRequester? = null
 ) {
     val scope = rememberCoroutineScope()
     val settings by container.libraryStore.settings.collectAsState()
@@ -57,6 +60,12 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) {
         cacheBytes = container.cacheManager.totalCacheBytes()
+    }
+
+    val leftBridge = if (leftExitFocusRequester != null) {
+        Modifier.focusProperties { left = leftExitFocusRequester }
+    } else {
+        Modifier
     }
 
     Column(
@@ -72,7 +81,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "检查自动更新",
-            modifier = if (firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier,
+            modifier = Modifier.focusRequester(firstFocusRequester).then(leftBridge),
             value = if (checkingUpdate) "检测中..." else "当前 v${BuildConfig.VERSION_NAME}",
             onClick = {
                 if (checkingUpdate) return@SettingActionRow
@@ -94,15 +103,17 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "运行日志与崩溃报告",
+            modifier = leftBridge,
             value = if (crashCount > 0) "共 ${logEntries.size} 条 · 含 $crashCount 次崩溃" else "共 ${logEntries.size} 条记录",
             onClick = onOpenDiagnostics
         )
 
         SettingActionRow(
             title = "默认播放倍速",
+            modifier = leftBridge,
             value = "${settings.defaultPlaybackSpeed}x",
             onClick = {
-                val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
+                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
                 val idx = speeds.indexOfFirst { kotlin.math.abs(it - settings.defaultPlaybackSpeed) < 0.05f }
                 val next = speeds[(idx + 1) % speeds.size]
                 container.libraryStore.updateSettings { it.copy(defaultPlaybackSpeed = next) }
@@ -110,7 +121,18 @@ fun SettingsScreen(
         )
 
         SettingActionRow(
+            title = "默认画面比例",
+            modifier = leftBridge,
+            value = settings.resolvedAspectMode.label,
+            onClick = {
+                val next = if (settings.resolvedAspectMode == AspectMode.FIT) AspectMode.FILL else AspectMode.FIT
+                container.libraryStore.updateSettings { it.copy(aspectMode = next.key) }
+            }
+        )
+
+        SettingActionRow(
             title = "自动连播下一集",
+            modifier = leftBridge,
             value = if (settings.autoPlayNext) "已开启" else "已关闭",
             onClick = {
                 container.libraryStore.updateSettings { it.copy(autoPlayNext = !it.autoPlayNext) }
@@ -119,6 +141,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "返回键先隐藏进度条（沉浸观影）",
+            modifier = leftBridge,
             value = if (settings.backHidesHudFirst) "已开启（先隐藏再确认退出）" else "已关闭（直接双击确认退出）",
             onClick = {
                 container.libraryStore.updateSettings { it.copy(backHidesHudFirst = !it.backHidesHudFirst) }
@@ -127,6 +150,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "降低透明度（无障碍高对比）",
+            modifier = leftBridge,
             value = if (settings.reduceTransparency) "已开启（纯色模式）" else "关闭（液态玻璃）",
             onClick = {
                 container.libraryStore.updateSettings { it.copy(reduceTransparency = !it.reduceTransparency) }
@@ -135,6 +159,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "减弱动态效果（无障碍）",
+            modifier = leftBridge,
             value = if (settings.reduceMotion) "已开启（关闭缩放动效）" else "关闭（标准弹性动效）",
             onClick = {
                 container.libraryStore.updateSettings { it.copy(reduceMotion = !it.reduceMotion) }
@@ -143,6 +168,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "竖屏短剧柔光氛围背景",
+            modifier = leftBridge,
             value = if (settings.ambientBackdrop) "已开启" else "已关闭",
             onClick = {
                 container.libraryStore.updateSettings { it.copy(ambientBackdrop = !it.ambientBackdrop) }
@@ -151,6 +177,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "重载内置红果上游配置",
+            modifier = leftBridge,
             value = "upstream.json",
             onClick = {
                 scope.launch {
@@ -166,6 +193,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "缓存上限（超限自动清理冗余）",
+            modifier = leftBridge,
             value = if (settings.cacheLimitMb == TramaCacheManager.DEFAULT_LIMIT_MB) {
                 "${settings.cacheLimitMb} MB（推荐）"
             } else {
@@ -190,6 +218,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "清理应用缓存",
+            modifier = leftBridge,
             value = cacheBytes?.let { "${TramaCacheManager.formatBytes(it)} / ${settings.cacheLimitMb} MB" } ?: "计算中...",
             onClick = {
                 scope.launch {
@@ -203,6 +232,7 @@ fun SettingsScreen(
 
         SettingActionRow(
             title = "清空观看历史",
+            modifier = leftBridge,
             value = "不可恢复",
             onClick = {
                 container.libraryStore.clearHistory()

@@ -8,20 +8,24 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.poixtig.trama.di.TramaContainer
 import com.poixtig.trama.diagnostics.TramaDiagnostics
-import okhttp3.ConnectionPool
-import okhttp3.OkHttpClient
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.ConnectionPool
+import okhttp3.Dns
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 /**
  * Application bootstrap with strict 192 MB Dalvik heap discipline:
  * - Installs unified runtime logger + crash reporter at millisecond 0
- * - Coil RGB_565 decoding (50% less RAM per poster) + 16 MB memory cap
- * - Isolated OkHttp connection pool for covers
+ * - Coil RGB_565 decoding (50% less RAM per poster) + 18 MB memory cap
+ * - IPv4-first DNS + standard browser/CDN headers + fast connect timeout for cover reliability
  */
 class TramaApplication : Application(), ImageLoaderFactory {
 
@@ -39,11 +43,37 @@ class TramaApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
+        val ipv4FirstDns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                val all = Dns.SYSTEM.lookup(hostname)
+                val v4 = all.filterIsInstance<Inet4Address>()
+                return if (v4.isNotEmpty()) v4 + all.filterNot { it is Inet4Address } else all
+            }
+        }
+
+        val headerInterceptor = Interceptor { chain ->
+            val req = chain.request()
+            val builder = req.newBuilder()
+            if (req.header("User-Agent") == null) {
+                builder.header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                )
+            }
+            if (req.header("Accept") == null) {
+                builder.header("Accept", "image/webp,image/jpeg,image/png,image/*,*/*;q=0.8")
+            }
+            chain.proceed(builder.build())
+        }
+
         val coverClient = OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .callTimeout(20, TimeUnit.SECONDS)
+            .dns(ipv4FirstDns)
+            .addInterceptor(headerInterceptor)
+            .connectionPool(ConnectionPool(10, 3, TimeUnit.MINUTES))
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
 
         return ImageLoader.Builder(this)
@@ -53,7 +83,7 @@ class TramaApplication : Application(), ImageLoaderFactory {
             .crossfade(140)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizeBytes(16 * 1024 * 1024)
+                    .maxSizeBytes(18 * 1024 * 1024)
                     .build()
             }
             .diskCache {
