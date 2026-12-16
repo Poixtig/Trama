@@ -64,6 +64,7 @@ import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaContentSurface
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -103,6 +104,7 @@ fun SearchScreen(
     var onlineSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var isLoadingMore by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     var statusText by remember { mutableStateOf("") }
 
     var lanSearchUrl by remember { mutableStateOf<String?>(null) }
@@ -126,7 +128,8 @@ fun SearchScreen(
             st.copy(searchHistory = (listOf(trimmed) + st.searchHistory.filterNot { it == trimmed }).take(12))
         }
 
-        scope.launch {
+        searchJob?.cancel()
+        searchJob = scope.launch {
             isSearching = true
             isLoadingMore = false
             runCatching {

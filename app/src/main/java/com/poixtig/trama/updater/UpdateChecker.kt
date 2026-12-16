@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -127,6 +128,14 @@ class UpdateChecker(
             val partFile = File(updateDir, "Trama-v${info.versionName}.apk.part")
             val apkFile = File(updateDir, "Trama-v${info.versionName}.apk")
             partFile.delete()
+            if (isValidCachedApk(apkFile)) {
+                TramaDiagnostics.info("OTA", "复用已下载的完整安装包: ${apkFile.name}")
+                onProgress(1f)
+                withContext(Dispatchers.Main) {
+                    launchInstaller(apkFile)
+                }
+                return@runCatching
+            }
             apkFile.delete()
 
             TramaDiagnostics.info("OTA", "正在对 ${CHINA_PROXY_PREFIXES.size + 1} 个下载节点发起并发测速...")
@@ -146,7 +155,9 @@ class UpdateChecker(
                         .header("Cache-Control", "no-cache")
                         .build()
 
-                    downloadClient.newCall(req).execute().use { resp ->
+                    val call = downloadClient.newCall(req)
+                    try {
+                        call.execute().use { resp ->
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
                         val ct = resp.header("Content-Type").orEmpty()
                         if (ct.contains("text/html", ignoreCase = true) || ct.contains("text/plain", ignoreCase = true)) {
@@ -160,6 +171,7 @@ class UpdateChecker(
                             FileOutputStream(partFile).use { output ->
                                 val buf = ByteArray(32 * 1024)
                                 while (true) {
+                                    coroutineContext.ensureActive()
                                     val read = input.read(buf)
                                     if (read <= 0) break
                                     if (!headerChecked && read >= 2) {
@@ -178,6 +190,11 @@ class UpdateChecker(
                         }
                         if (downloaded < 500_000L) error("APK 文件过小不完整 (${downloaded / 1024} KB)")
                         TramaDiagnostics.info("OTA", "节点 [$label] 下载完成: ${apkFile.name} (${downloaded / 1024} KB)")
+                        }
+                    } catch (ce: CancellationException) {
+                        call.cancel()
+                        partFile.delete()
+                        throw ce
                     }
                     if (!partFile.renameTo(apkFile)) {
                         partFile.copyTo(apkFile, overwrite = true)
@@ -331,6 +348,17 @@ class UpdateChecker(
         }
         out.putIfAbsent("GitHub 直连", canonicalApkUrl)
         return out.entries.map { it.key to it.value }
+    }
+
+    private fun isValidCachedApk(file: File): Boolean {
+        if (!file.isFile || file.length() < 500_000L) return false
+        return runCatching {
+            file.inputStream().use { ins ->
+                val b0 = ins.read()
+                val b1 = ins.read()
+                b0 == 0x50 && b1 == 0x4B
+            }
+        }.getOrDefault(false)
     }
 
     private fun launchInstaller(apkFile: File) {

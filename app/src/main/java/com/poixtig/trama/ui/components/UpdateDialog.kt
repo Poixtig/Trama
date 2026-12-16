@@ -43,6 +43,7 @@ import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 import com.poixtig.trama.updater.UpdateChecker
 import com.poixtig.trama.updater.UpdateInfo
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -56,6 +57,7 @@ fun UpdateDialog(
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
 
     val updateBtnFocusRequester = remember { FocusRequester() }
     val laterBtnFocusRequester = remember { FocusRequester() }
@@ -158,13 +160,16 @@ fun UpdateDialog(
                                     downloading = true
                                     errorMsg = null
                                     progress = 0f
-                                    scope.launch {
+                                    downloadJob?.cancel()
+                                    downloadJob = scope.launch {
                                         val result = updateChecker.downloadAndInstall(info) { p ->
                                             progress = p
                                         }
                                         downloading = false
                                         result.onFailure { e ->
-                                            errorMsg = e.message ?: "下载失败，请稍后重试"
+                                            if (e !is kotlinx.coroutines.CancellationException) {
+                                                errorMsg = e.message ?: "下载失败，请稍后重试"
+                                            }
                                         }
                                     }
                                 }
@@ -187,13 +192,23 @@ fun UpdateDialog(
                             .focusProperties { left = updateBtnFocusRequester }
                             .tramaFocusableGlass(
                                 onFocusChange = { laterFocused = it },
-                                onClick = { if (!downloading) onDismiss() }
+                                onClick = {
+                                    if (downloading) {
+                                        downloadJob?.cancel()
+                                        downloadJob = null
+                                        downloading = false
+                                        progress = 0f
+                                        errorMsg = "已取消下载"
+                                    } else {
+                                        onDismiss()
+                                    }
+                                }
                             )
                             .padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "稍后再说",
+                            text = if (downloading) "取消下载" else "稍后再说",
                             fontSize = 15.sp,
                             color = if (laterFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
                         )

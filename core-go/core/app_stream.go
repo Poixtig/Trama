@@ -80,12 +80,12 @@ func (stream *nativeStreamServer) nativeOpen(media providerMedia) (string, strin
 	session := &nativeStreamSession{assets: map[string]nativeStreamAsset{}, referer: media.Referer, key: media.HLSKey, cencKey: append([]byte(nil), media.CENCKey...), ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.credentials}
 	stream.mu.Lock()
 	for id, old := range stream.sessions {
-		if time.Since(old.lastUsed) > 10*time.Minute {
+		if time.Since(old.lastUsed) > 3*time.Minute {
 			old.cancel()
 			delete(stream.sessions, id)
 		}
 	}
-	if len(stream.sessions) >= 8 {
+	if len(stream.sessions) >= 3 {
 		oldest := ""
 		for id, old := range stream.sessions {
 			if oldest == "" || old.lastUsed.Before(stream.sessions[oldest].lastUsed) {
@@ -365,12 +365,14 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 				}
 				return
 			}
-			asset.data = decryptedBytes
-			asset.total = int64(len(decryptedBytes))
-			asset.contentType = "video/mp4"
-			session.mu.Lock()
-			session.assets[parts[1]] = asset
-			session.mu.Unlock()
+			if len(decryptedBytes) <= 48<<20 {
+				asset.data = decryptedBytes
+				asset.total = int64(len(decryptedBytes))
+				asset.contentType = "video/mp4"
+				session.mu.Lock()
+				session.assets[parts[1]] = asset
+				session.mu.Unlock()
+			}
 			session.cencMu.Unlock()
 			return
 		}
