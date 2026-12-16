@@ -206,7 +206,7 @@ fun RankingScreen(
                             shape = RoundedCornerShape(999.dp),
                             selected = selected,
                             focusScale = 1.04f,
-                            onFocusChange = { focused = it; if (it) onFocused?.invoke() },
+                            onFocusChange = { focused = it },
                             onClick = { activeBoardId = board.id }
                         )
                         .padding(horizontal = 18.dp, vertical = 8.dp)
@@ -328,7 +328,7 @@ private fun RankingDramaRowCard(
                 shape = RoundedCornerShape(18.dp),
                 focusScale = 1.02f,
                 unfocusedBg = Color.Transparent,
-                onFocusChange = { focused = it },
+                onFocusChange = { focused = it; if (it) onFocused?.invoke() },
                 onClick = onClick
             )
             .padding(12.dp),
