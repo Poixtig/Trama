@@ -22,6 +22,7 @@ class SharedPrefsLibraryStore(
 ) : LibraryStore {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val storeLock = Any()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -39,15 +40,16 @@ class SharedPrefsLibraryStore(
         _favorites.value.any { it.id == dramaId }
 
     override fun toggleFavorite(drama: Drama) {
-        val current = _favorites.value.toMutableList()
-        val existingIdx = current.indexOfFirst { it.id == drama.id }
-        if (existingIdx >= 0) {
-            current.removeAt(existingIdx)
-        } else {
-            current.add(0, drama.copy(description = ""))
+        val capped = synchronized(storeLock) {
+            val current = _favorites.value.toMutableList()
+            val existingIdx = current.indexOfFirst { it.id == drama.id }
+            if (existingIdx >= 0) {
+                current.removeAt(existingIdx)
+            } else {
+                current.add(0, drama.copy(description = ""))
+            }
+            current.take(MAX_FAVORITES).also { _favorites.value = it }
         }
-        val capped = current.take(MAX_FAVORITES)
-        _favorites.value = capped
         persistScope.launch {
             runCatching { prefs.edit().putString(KEY_FAVORITES, json.encodeToString(capped)).apply() }
         }
@@ -55,11 +57,12 @@ class SharedPrefsLibraryStore(
 
     override fun recordProgress(progress: WatchProgress) {
         val leanProgress = progress.copy(drama = progress.drama.copy(description = ""))
-        val current = _history.value.toMutableList()
-        current.removeAll { it.drama.id == leanProgress.drama.id }
-        current.add(0, leanProgress)
-        val capped = current.take(MAX_HISTORY)
-        _history.value = capped
+        val capped = synchronized(storeLock) {
+            val current = _history.value.toMutableList()
+            current.removeAll { it.drama.id == leanProgress.drama.id }
+            current.add(0, leanProgress)
+            current.take(MAX_HISTORY).also { _history.value = it }
+        }
         persistScope.launch {
             runCatching { prefs.edit().putString(KEY_HISTORY, json.encodeToString(capped)).apply() }
         }
@@ -69,23 +72,25 @@ class SharedPrefsLibraryStore(
         _history.value.firstOrNull { it.drama.id == dramaId }
 
     override fun removeHistory(dramaId: String) {
-        val updated = _history.value.filterNot { it.drama.id == dramaId }
-        _history.value = updated
+        val updated = synchronized(storeLock) {
+            _history.value.filterNot { it.drama.id == dramaId }.also { _history.value = it }
+        }
         persistScope.launch {
             runCatching { prefs.edit().putString(KEY_HISTORY, json.encodeToString(updated)).apply() }
         }
     }
 
     override fun clearHistory() {
-        _history.value = emptyList()
+        synchronized(storeLock) { _history.value = emptyList() }
         persistScope.launch {
             runCatching { prefs.edit().remove(KEY_HISTORY).apply() }
         }
     }
 
     override fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        val updated = transform(_settings.value)
-        _settings.value = updated
+        val updated = synchronized(storeLock) {
+            transform(_settings.value).also { _settings.value = it }
+        }
         persistScope.launch {
             runCatching { prefs.edit().putString(KEY_SETTINGS, json.encodeToString(updated)).apply() }
         }

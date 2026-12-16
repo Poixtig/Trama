@@ -1,7 +1,7 @@
 {
-  "versionCode": 24,
-  "versionName": "1.0.23",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.23/Trama-v1.0.23-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.23/Trama-v1.0.23-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.23（失效链接快速切源 + 详情/搜索全链路单飞加固）：\n1. 播放器 401/403/404/410 快速熔断：遇到已过期或失效直链不再无效重试 4 次白等十几秒，立即触发自动切线/重取地址；\n2. 详情页单飞与错误自动获焦：快速连按重试或切换剧目时自动取消旧请求并校验剧目 ID，加载失败后焦点自动落到「重试」按钮；\n3. 搜索分页单飞与返回即取消：翻页请求纳入单飞管理，发起新搜索或按返回键时立即取消旧搜索与分页协程。"
+  "versionCode": 25,
+  "versionName": "1.0.24",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.24/Trama-v1.0.24-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.24/Trama-v1.0.24-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.24（审计清单全量闭环收官版）：\n1. 分类/榜单/首页全量单飞与 240 条内存封顶：快速切换分类或榜单时自动取消旧请求并过滤取消异常，防止 1GB 老盒子长时深翻堆内存膨胀；首页加载失败自动将焦点落到「重新加载」按钮；\n2. 本地收藏/历史/设置原子同步锁：修复主线程与后台播放心跳并发写入时的状态覆盖隐患；\n3. 电视配置变更与进程恢复保护：补齐 uiMode/density/fontScale 配置变更免重建，并通过 rememberSaveable 保留当前页签状态。"
 }

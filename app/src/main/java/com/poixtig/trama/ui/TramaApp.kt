@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -99,7 +100,7 @@ fun TramaApp(
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
     val appSettings by container.libraryStore.settings.collectAsState()
-    var activeTab by remember { mutableStateOf(NavTab.HOME) }
+    var activeTab by rememberSaveable { mutableStateOf(NavTab.HOME) }
     var route by remember { mutableStateOf<TramaRoute>(TramaRoute.Main) }
     var lastDetail by remember { mutableStateOf<TramaRoute.Detail?>(null) }
     var lastPlayer by remember { mutableStateOf<TramaRoute.Player?>(null) }

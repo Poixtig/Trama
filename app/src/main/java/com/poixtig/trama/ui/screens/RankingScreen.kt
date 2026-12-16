@@ -50,6 +50,8 @@ import com.poixtig.trama.ui.components.TramaCoverImage
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaContentSurface
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -80,6 +82,7 @@ fun RankingScreen(
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var lastFocusedRankIndex by remember(activeBoardId) { mutableIntStateOf(-1) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(coreReady) {
         if (!coreReady) return@LaunchedEffect
@@ -96,29 +99,34 @@ fun RankingScreen(
 
     fun loadBoard(boardId: String, page: Int = 1, force: Boolean = false) {
         if (page > 1 && (isLoadingMore || isLoading)) return
-        scope.launch {
-            if (page > 1) isLoadingMore = true else {
-                isLoading = true
-                isLoadingMore = false
-                errorMsg = null
-            }
+        if (page > 1) {
+            isLoadingMore = true
+        } else {
+            activeJob?.cancel()
+            isLoading = true
+            isLoadingMore = false
+            errorMsg = null
+        }
+        val job = scope.launch {
             runCatching {
                 repository.rankings(boardId = boardId, page = page, force = force)
             }.onSuccess { res ->
                 if (boardId != activeBoardId) return@onSuccess
-                items = if (page > 1) (items + res.items).distinctBy { it.drama.id } else res.items
+                val merged = if (page > 1) (items + res.items).distinctBy { it.drama.id } else res.items
+                items = merged.take(240)
                 currentPage = res.page
-                hasMore = res.hasMore
+                hasMore = res.hasMore && items.size < 240
                 if (res.updatedText.isNotBlank()) updatedText = res.updatedText
                 isLoading = false
                 isLoadingMore = false
             }.onFailure { err ->
-                if (boardId != activeBoardId) return@onFailure
+                if (err is CancellationException || boardId != activeBoardId) return@onFailure
                 if (page == 1) errorMsg = err.message ?: "红果榜单加载失败"
                 isLoading = false
                 isLoadingMore = false
             }
         }
+        if (page == 1) activeJob = job
     }
 
     LaunchedEffect(coreReady, activeBoardId) {

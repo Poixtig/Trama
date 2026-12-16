@@ -42,7 +42,9 @@ import com.poixtig.trama.domain.repository.DramaRepository
 import com.poixtig.trama.ui.components.DramaPosterCard
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -70,6 +72,7 @@ fun HomeScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var lastFocusedDramaIndex by remember(activeGenre) { mutableIntStateOf(-1) }
+    val retryFocusRequester = remember { FocusRequester() }
 
     fun load(genre: String, more: Boolean = false, force: Boolean = false) {
         if (more && (isLoadingMore || isLoading)) return
@@ -92,7 +95,7 @@ fun HomeScreen(
                 isLoading = false
                 isLoadingMore = false
             }.onFailure { err ->
-                if (genre != activeGenre) return@onFailure
+                if (err is CancellationException || genre != activeGenre) return@onFailure
                 if (!more) errorMsg = err.message ?: "推荐加载失败"
                 isLoading = false
                 isLoadingMore = false
@@ -175,6 +178,10 @@ fun HomeScreen(
             }
 
             errorMsg != null && items.isEmpty() -> {
+                LaunchedEffect(errorMsg) {
+                    delay(60L)
+                    runCatching { retryFocusRequester.requestFocus() }
+                }
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(text = errorMsg.orEmpty(), color = TramaPalette.TextSecondary)
@@ -182,6 +189,7 @@ fun HomeScreen(
                         var focused by remember { mutableStateOf(false) }
                         Box(
                             modifier = Modifier
+                                .focusRequester(retryFocusRequester)
                                 .then(
                                     if (leftExitFocusRequester != null) {
                                         Modifier.focusProperties { left = leftExitFocusRequester }
