@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +38,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -66,6 +69,7 @@ import com.poixtig.trama.ui.screens.SearchUiState
 import com.poixtig.trama.ui.screens.SettingsScreen
 import com.poixtig.trama.ui.theme.LocalReduceMotion
 import com.poixtig.trama.ui.theme.TramaPalette
+import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 import com.poixtig.trama.updater.UpdateCheckResult
 import com.poixtig.trama.updater.UpdateInfo
@@ -97,6 +101,8 @@ fun TramaApp(
     var lastPlayer by remember { mutableStateOf<TramaRoute.Player?>(null) }
     var coreReady by remember { mutableStateOf(false) }
     var initError by remember { mutableStateOf<String?>(null) }
+    var initAttempt by remember { mutableIntStateOf(0) }
+    val initRetryFocus = remember { FocusRequester() }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var showExitDialog by remember { mutableStateOf(false) }
     var quickResumeMessage by remember { mutableStateOf<String?>(null) }
@@ -117,7 +123,9 @@ fun TramaApp(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(initAttempt) {
+        initError = null
+        coreReady = false
         runCatching {
             container.dramaRepository.initialize(
                 dataDirPath = container.coreDataDir(),
@@ -129,6 +137,13 @@ fun TramaApp(
         }.onFailure { err ->
             TramaDiagnostics.error("APP", "红果核心初始化失败", err)
             initError = err.message ?: "红果原生核心初始化失败"
+        }
+    }
+
+    LaunchedEffect(initError, route) {
+        if (initError != null && route is TramaRoute.Main) {
+            delay(70L)
+            runCatching { initRetryFocus.requestFocus() }
         }
     }
 
@@ -246,9 +261,76 @@ fun TramaApp(
             }
     ) {
         when {
-            initError != null -> {
+            initError != null && route !is TramaRoute.Diagnostics -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = initError.orEmpty(), color = TramaPalette.TextPrimary)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier
+                            .tramaLiquidGlassPanel(shape = RoundedCornerShape(24.dp), elevated = true)
+                            .padding(horizontal = 40.dp, vertical = 32.dp)
+                    ) {
+                        Text(
+                            text = "红果核心初始化失败",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TramaPalette.PureWhite
+                        )
+                        Text(
+                            text = initError.orEmpty(),
+                            fontSize = 14.sp,
+                            color = TramaPalette.TextSecondary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            var retryFocused by remember { mutableStateOf(false) }
+                            Box(
+                                modifier = Modifier
+                                    .focusRequester(initRetryFocus)
+                                    .tramaFocusableGlass(
+                                        shape = RoundedCornerShape(14.dp),
+                                        selected = true,
+                                        onFocusChange = { retryFocused = it },
+                                        onClick = { initAttempt++ }
+                                    )
+                                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "重新初始化",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (retryFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
+                                )
+                            }
+
+                            var diagFocused by remember { mutableStateOf(false) }
+                            Box(
+                                modifier = Modifier
+                                    .tramaFocusableGlass(
+                                        shape = RoundedCornerShape(14.dp),
+                                        onFocusChange = { diagFocused = it },
+                                        onClick = { route = TramaRoute.Diagnostics }
+                                    )
+                                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "查看诊断日志",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (diagFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            !coreReady && route is TramaRoute.Diagnostics -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusGroup()
+                ) {
+                    DiagnosticsScreen(onBack = { route = TramaRoute.Main })
                 }
             }
 

@@ -106,6 +106,7 @@ type nativeInput struct {
 	Sequence         int64                   `json:"sequence"`
 	Force            bool                    `json:"force"`
 	Text             string                  `json:"text"`
+	TimeoutMs        int64                   `json:"timeoutMs"`
 }
 
 type nativeCatalogResult struct {
@@ -351,6 +352,14 @@ func nativeDispatch(input nativeInput) (any, error) {
 	duration := 60 * time.Second
 	if input.Action == "moveDownloads" {
 		duration = 10 * time.Minute
+	} else if input.TimeoutMs > 0 {
+		clampedMs := input.TimeoutMs
+		if clampedMs < 2000 {
+			clampedMs = 2000
+		} else if clampedMs > 60000 {
+			clampedMs = 60000
+		}
+		duration = time.Duration(clampedMs) * time.Millisecond
 	} else if input.Action == "preload" {
 		duration = 25 * time.Second
 	}

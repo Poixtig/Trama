@@ -65,6 +65,7 @@ fun EpisodeGroupedGrid(
     val groupRowState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val gridFirstFocus = remember { FocusRequester() }
+    val groupFocusRequesters = remember(totalGroups) { List(totalGroups) { FocusRequester() } }
 
     val startIdx = selectedGroup * safePageSize
     val endIdx = (startIdx + safePageSize).coerceAtMost(episodes.size)
@@ -88,13 +89,14 @@ fun EpisodeGroupedGrid(
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(totalGroups) { groupIdx ->
+                items(totalGroups, key = { it }) { groupIdx ->
                     val from = groupIdx * safePageSize + 1
                     val to = ((groupIdx + 1) * safePageSize).coerceAtMost(episodes.size)
                     val isSelected = groupIdx == selectedGroup
                     var focused by remember { mutableIntStateOf(0) }
                     Box(
                         modifier = Modifier
+                            .focusRequester(groupFocusRequesters[groupIdx])
                             .focusProperties {
                                 if (groupIdx == 0 && leftExitFocusRequester != null) {
                                     left = leftExitFocusRequester
@@ -154,13 +156,14 @@ fun EpisodeGroupedGrid(
                                 Modifier
                             }
                         )
-                        .then(
+                        .focusProperties {
                             if (isFirstColumn && leftExitFocusRequester != null) {
-                                Modifier.focusProperties { left = leftExitFocusRequester }
-                            } else {
-                                Modifier
+                                left = leftExitFocusRequester
                             }
-                        )
+                            if (localIdx < columns && totalGroups > 1) {
+                                up = groupFocusRequesters[selectedGroup.coerceIn(0, totalGroups - 1)]
+                            }
+                        }
                         .tramaFocusableGlass(
                             shape = RoundedCornerShape(10.dp),
                             selected = isCurrent,

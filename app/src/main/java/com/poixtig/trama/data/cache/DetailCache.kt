@@ -49,6 +49,10 @@ class DetailCache(
         writeToDisk(dramaId, entry, nowMs)
     }
 
+    fun trimMemory() {
+        memory.clear()
+    }
+
     fun clear() {
         memory.clear()
         runCatching { if (diskFile.exists()) diskFile.delete() }

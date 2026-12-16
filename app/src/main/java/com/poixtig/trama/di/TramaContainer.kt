@@ -49,6 +49,10 @@ class TramaContainer(private val appContext: Context) {
         appContext.assets.open("upstream.json").bufferedReader().use { it.readText() }
     }.getOrNull()
 
+    fun trimMemory() {
+        detailCache.trimMemory()
+    }
+
     fun coreDataDir(): String {
         val dir = File(appContext.filesDir, "trama_core")
         if (!dir.exists()) dir.mkdirs()

@@ -88,6 +88,7 @@ fun DetailScreen(
     val favFocusRequester = remember { FocusRequester() }
     val episodeGridFocusRequester = remember { FocusRequester() }
     val retryFocusRequester = remember { FocusRequester() }
+    val emptyRetryFocusRequester = remember { FocusRequester() }
 
     fun loadDetail(force: Boolean = false) {
         scope.launch {
@@ -290,6 +291,7 @@ fun DetailScreen(
                             right = when {
                                 episodes.isNotEmpty() -> episodeGridFocusRequester
                                 errorMsg != null -> retryFocusRequester
+                                !isLoading -> emptyRetryFocusRequester
                                 else -> FocusRequester.Default
                             }
                         }
@@ -368,6 +370,7 @@ fun DetailScreen(
                                 right = when {
                                     episodes.isNotEmpty() -> episodeGridFocusRequester
                                     errorMsg != null -> retryFocusRequester
+                                    !isLoading -> emptyRetryFocusRequester
                                     else -> FocusRequester.Default
                                 }
                             }
@@ -449,7 +452,26 @@ fun DetailScreen(
 
                     episodes.isEmpty() -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(text = "暂无可播放分集", color = TramaPalette.TextSecondary)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(text = "暂无可播放分集", color = TramaPalette.TextSecondary)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                var refreshFocused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier
+                                        .focusRequester(emptyRetryFocusRequester)
+                                        .focusProperties { left = playFocusRequester }
+                                        .tramaFocusableGlass(
+                                            onFocusChange = { refreshFocused = it },
+                                            onClick = { loadDetail(force = true) }
+                                        )
+                                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "刷新分集",
+                                        color = if (refreshFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
+                                    )
+                                }
+                            }
                         }
                     }
 
