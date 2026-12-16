@@ -35,6 +35,7 @@ import com.poixtig.trama.di.TramaContainer
 import com.poixtig.trama.diagnostics.LogLevel
 import com.poixtig.trama.diagnostics.TramaDiagnostics
 import com.poixtig.trama.domain.model.AspectMode
+import com.poixtig.trama.domain.model.VideoQualityFormat
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import com.poixtig.trama.updater.UpdateCheckResult
@@ -106,6 +107,18 @@ fun SettingsScreen(
             modifier = leftBridge,
             value = if (crashCount > 0) "共 ${logEntries.size} 条 · 含 $crashCount 次崩溃" else "共 ${logEntries.size} 条记录",
             onClick = onOpenDiagnostics
+        )
+
+        SettingActionRow(
+            title = "默认播放画质",
+            modifier = leftBridge,
+            value = VideoQualityFormat.fullLabel(settings.preferredQuality),
+            onClick = {
+                val presets = VideoQualityFormat.SETTING_PRESETS
+                val idx = presets.indexOf(settings.preferredQuality)
+                val next = presets[(idx + 1) % presets.size]
+                container.libraryStore.updateSettings { it.copy(preferredQuality = next) }
+            }
         )
 
         SettingActionRow(

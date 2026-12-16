@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.poixtig.trama.diagnostics.TramaDiagnostics
@@ -14,6 +15,7 @@ import com.poixtig.trama.domain.model.AspectMode
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.Episode
 import com.poixtig.trama.domain.model.PlaybackPlan
+import com.poixtig.trama.domain.model.VideoQualityFormat
 import com.poixtig.trama.domain.model.WatchProgress
 import com.poixtig.trama.domain.repository.DramaRepository
 import com.poixtig.trama.domain.repository.LibraryStore
@@ -47,10 +49,15 @@ data class PlaybackUiState(
     val isBoostSpeed: Boolean = false,
     val routeLabel: String = "",
     val hasAlternativeRoute: Boolean = false,
+    val currentQuality: Int = 0,
+    val availableQualities: List<Int> = emptyList(),
+    val preferredQuality: Int = 0,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
     val errorMessage: String? = null,
     val showSeekHud: Boolean = false,
     val showMenuDock: Boolean = false,
-    val activeSubPanel: String = "", // "", "speed", "aspect"
+    val activeSubPanel: String = "", // "", "quality", "speed", "aspect"
     val showEpisodeDrawer: Boolean = false,
     val preloadedNext: Boolean = false,
     val episodeBanner: String? = null,
@@ -58,6 +65,23 @@ data class PlaybackUiState(
 ) {
     val currentEpisode: Episode? get() = episodes.getOrNull(currentIndex)
     val hasAnyOverlay: Boolean get() = showMenuDock || showEpisodeDrawer || activeSubPanel.isNotEmpty()
+
+    val effectiveQuality: Int
+        get() = when {
+            currentQuality > 0 -> currentQuality
+            videoWidth > 0 && videoHeight > 0 -> VideoQualityFormat.inferTierFromSize(videoWidth, videoHeight)
+            else -> 0
+        }
+
+    val qualityBadgeText: String
+        get() {
+            val q = effectiveQuality
+            return when {
+                q > 0 && preferredQuality == 0 -> "${VideoQualityFormat.shortLabel(q)} 自动"
+                q > 0 -> VideoQualityFormat.shortLabel(q)
+                else -> VideoQualityFormat.shortLabel(preferredQuality)
+            }
+        }
 }
 
 /**
@@ -79,12 +103,14 @@ class PlaybackController(
     val player: ExoPlayer = PlayerExoFactory.createPlayer(context)
 
     private val initialSpeed = libraryStore.settings.value.defaultPlaybackSpeed
+    private val initialPreferredQuality = libraryStore.settings.value.preferredQuality
     private val _state = MutableStateFlow(
         PlaybackUiState(
             drama = drama,
             episodes = episodes,
             currentIndex = initialEpisodeIndex.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)),
-            speed = initialSpeed
+            speed = initialSpeed,
+            preferredQuality = initialPreferredQuality
         )
     )
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -160,15 +186,18 @@ class PlaybackController(
                     showBufferingIndicator = false,
                     routeLabel = routeText,
                     hasAlternativeRoute = tag.plan.hasAlternative,
+                    currentQuality = tag.plan.quality,
+                    availableQualities = tag.plan.qualities,
                     errorMessage = null,
                     preloadedNext = false
                 )
             }
             TramaDiagnostics.info(
                 "PLAYER",
-                "无缝切入「${drama.title}」第 ${tag.episodeNumber} 集 (reason=$reason)"
+                "无缝切入「${drama.title}」第 ${tag.episodeNumber} 集 (reason=$reason · quality=${tag.plan.quality})"
             )
-            showEpisodeBanner("第 ${tag.episodeNumber} 集")
+            val qTag = if (tag.plan.quality > 0) " · ${VideoQualityFormat.shortLabel(tag.plan.quality)}" else ""
+            showEpisodeBanner("第 ${tag.episodeNumber} 集$qTag")
             scheduleNextPreload()
         }
 
@@ -217,6 +246,14 @@ class PlaybackController(
                 else -> {
                     bufferingDebounceJob?.cancel()
                     _state.update { it.copy(showBufferingIndicator = false) }
+                }
+            }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.width > 0 && videoSize.height > 0) {
+                _state.update {
+                    it.copy(videoWidth = videoSize.width, videoHeight = videoSize.height)
                 }
             }
         }
@@ -336,6 +373,63 @@ class PlaybackController(
         _progress.update { it.copy(positionMs = 0L) }
         closeAllOverlays()
         showToast("已从头播放本集")
+    }
+
+    @OptIn(UnstableApi::class)
+    fun setQuality(quality: Int) {
+        val target = quality.coerceAtLeast(0)
+        libraryStore.updateSettings { it.copy(preferredQuality = target) }
+        val prevEffective = _state.value.effectiveQuality
+        val highestAvailable = _state.value.availableQualities.maxOrNull() ?: prevEffective
+        _state.update { it.copy(preferredQuality = target, activeSubPanel = "") }
+        touchMenu()
+
+        val alreadyAtTarget = (target == 0 && prevEffective > 0 && prevEffective >= highestAvailable) ||
+            (target > 0 && _state.value.currentQuality == target)
+        if (alreadyAtTarget) {
+            showToast("画质已设为 ${VideoQualityFormat.fullLabel(target)}")
+            return
+        }
+
+        val episode = _state.value.currentEpisode ?: return
+        val curIndex = _state.value.currentIndex
+        val resumePosMs = player.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = player.isPlaying || player.playWhenReady
+
+        // Invalidate preloaded next episode so it reloads with the newly selected quality
+        preloadJob?.cancel()
+        detachQueuedTailFromPlayer()
+        val stalePreloadSession = preloadedPlan?.session.orEmpty()
+        preloadedIndex = -1
+        preloadedPlan = null
+        if (stalePreloadSession.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) { repository.releaseSession(stalePreloadSession) }
+        }
+
+        showToast("正在切换至 ${VideoQualityFormat.fullLabel(target)}...")
+        resolveJob?.cancel()
+        resolveJob = scope.launch {
+            try {
+                val oldSession = activePlan?.session.orEmpty()
+                val newPlan = repository.resolvePlayback(drama, episode, quality = target)
+                startPlan(
+                    plan = newPlan,
+                    episode = episode,
+                    index = curIndex,
+                    applyResume = false,
+                    explicitSeekMs = resumePosMs,
+                    autoPlayOverride = wasPlaying && !isInBackground
+                )
+                if (oldSession.isNotEmpty() && oldSession != newPlan.session) {
+                    launch(Dispatchers.IO) { repository.releaseSession(oldSession) }
+                }
+                val actualQ = newPlan.quality.takeIf { it > 0 } ?: target
+                showToast("已切换至 ${VideoQualityFormat.fullLabel(actualQ)}")
+            } catch (err: Exception) {
+                TramaDiagnostics.error("PLAYER", "切换画质失败", err)
+                showToast(err.message ?: "切换画质失败")
+            }
+        }
     }
 
     fun switchAlternativeRoute() {
@@ -556,7 +650,7 @@ class PlaybackController(
         TramaDiagnostics.info("PLAYER", "解析剧集「${drama.title}」第 ${episode.number} 集")
         resolveJob = scope.launch {
             try {
-                val plan = repository.resolvePlayback(drama, episode)
+                val plan = repository.resolvePlayback(drama, episode, quality = _state.value.preferredQuality)
                 startPlan(plan, episode, index, applyResume)
             } catch (err: Exception) {
                 TramaDiagnostics.error("PLAYER", "解析失败: ${err.message}", err)
@@ -571,7 +665,14 @@ class PlaybackController(
     }
 
     @OptIn(UnstableApi::class)
-    private fun startPlan(plan: PlaybackPlan, episode: Episode, index: Int, applyResume: Boolean) {
+    private fun startPlan(
+        plan: PlaybackPlan,
+        episode: Episode,
+        index: Int,
+        applyResume: Boolean,
+        explicitSeekMs: Long = -1L,
+        autoPlayOverride: Boolean? = null
+    ) {
         if (plan.url.isBlank()) {
             TramaDiagnostics.warn("PLAYER", "解析返回空播放地址")
             _state.update { it.copy(isLoading = false, errorMessage = "未获取到有效播放地址") }
@@ -579,11 +680,14 @@ class PlaybackController(
         }
         activePlan = plan
         val routeText = if (plan.routeCount > 1) "线路 ${plan.routeIndex + 1}/${plan.routeCount}" else ""
-        TramaDiagnostics.info("PLAYER", "起播就绪 ($routeText · local=${plan.local} · keyLen=${plan.decryptionKey.length})")
+        TramaDiagnostics.info("PLAYER", "起播就绪 ($routeText · quality=${plan.quality} · avail=${plan.qualities} · local=${plan.local})")
         _state.update {
             it.copy(
                 routeLabel = routeText,
                 hasAlternativeRoute = plan.hasAlternative,
+                currentQuality = plan.quality,
+                availableQualities = plan.qualities,
+                preloadedNext = false,
                 errorMessage = null
             )
         }
@@ -591,7 +695,9 @@ class PlaybackController(
         val tag = EpisodeMediaTag(index = index, episodeNumber = episode.number, plan = plan)
         val source = PlayerExoFactory.buildMediaSource(context, plan, tag)
         player.setMediaSource(source)
-        if (applyResume && !savedResumeApplied) {
+        if (explicitSeekMs > 0L) {
+            player.seekTo(explicitSeekMs)
+        } else if (applyResume && !savedResumeApplied) {
             savedResumeApplied = true
             val saved = libraryStore.getProgress(drama.id)
             if (saved != null && saved.episodeNumber == episode.number && !saved.isFinished && saved.positionMs > 3_000L) {
@@ -599,7 +705,7 @@ class PlaybackController(
             }
         }
         player.prepare()
-        player.playWhenReady = !isInBackground
+        player.playWhenReady = autoPlayOverride ?: !isInBackground
     }
 
     private fun handlePlaybackError(reason: String) {
@@ -641,7 +747,7 @@ class PlaybackController(
         preloadJob?.cancel()
         preloadJob = scope.launch {
             delay(500L)
-            val plan = repository.preloadNext(drama, nextEpisode)
+            val plan = repository.preloadNext(drama, nextEpisode, quality = _state.value.preferredQuality)
             if (plan != null && plan.url.isNotBlank() && _state.value.currentIndex + 1 == nextIndex) {
                 val stale = preloadedPlan?.session.orEmpty()
                 preloadedIndex = nextIndex

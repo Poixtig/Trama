@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.trama.domain.model.AppSettings
 import com.poixtig.trama.domain.model.AspectMode
+import com.poixtig.trama.domain.model.VideoQualityFormat
 import com.poixtig.trama.player.PlaybackController
 import com.poixtig.trama.player.PlaybackProgress
 import com.poixtig.trama.player.PlaybackUiState
@@ -73,6 +74,7 @@ fun BoxScope.PlayerOverlayMenu(
     dockPrimaryFocus: FocusRequester
 ) {
     val progress by progressFlow.collectAsState()
+    val qualityBtnFocus = remember { FocusRequester() }
     val speedBtnFocus = remember { FocusRequester() }
     val aspectBtnFocus = remember { FocusRequester() }
     val subPanelFirstFocus = remember { FocusRequester() }
@@ -86,6 +88,9 @@ fun BoxScope.PlayerOverlayMenu(
         if (state.activeSubPanel.isNotEmpty()) {
             delay(50L)
             runCatching { subPanelFirstFocus.requestFocus() }
+        } else if (prevSubPanel == "quality") {
+            delay(50L)
+            runCatching { qualityBtnFocus.requestFocus() }
         } else if (prevSubPanel == "speed") {
             delay(50L)
             runCatching { speedBtnFocus.requestFocus() }
@@ -140,6 +145,58 @@ fun BoxScope.PlayerOverlayMenu(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     when (state.activeSubPanel) {
+                        "quality" -> {
+                            val effectiveQ = state.effectiveQuality
+                            val actualText = if (effectiveQ > 0) {
+                                val dimSuffix = if (state.videoWidth > 0 && state.videoHeight > 0) {
+                                    " (${state.videoWidth}×${state.videoHeight})"
+                                } else {
+                                    ""
+                                }
+                                "当前播放 ${VideoQualityFormat.fullLabel(effectiveQ)}$dimSuffix"
+                            } else {
+                                "当前画质解析中"
+                            }
+                            Text(
+                                text = "清晰度调节 · $actualText（按返回或下键收起）",
+                                color = TramaPalette.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            val options = buildList {
+                                add(0)
+                                state.availableQualities.forEach { if (it > 0) add(it) }
+                                if (state.availableQualities.isEmpty() && effectiveQ > 0) {
+                                    add(effectiveQ)
+                                }
+                            }.distinct()
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                items(options.size) { idx ->
+                                    val q = options[idx]
+                                    val isSelected = state.preferredQuality == q ||
+                                        (state.preferredQuality > 0 && q == 0 && state.preferredQuality !in options)
+                                    val label = if (q == 0 && effectiveQ > 0) {
+                                        "自动最高 (${VideoQualityFormat.shortLabel(effectiveQ)})"
+                                    } else {
+                                        VideoQualityFormat.fullLabel(q)
+                                    }
+                                    DockPill(
+                                        label = label,
+                                        selected = isSelected,
+                                        modifier = if (isSelected || (idx == 0 && state.preferredQuality !in options)) {
+                                            Modifier.focusRequester(subPanelFirstFocus)
+                                        } else {
+                                            Modifier
+                                        },
+                                        onClick = { controller.setQuality(q) }
+                                    )
+                                }
+                            }
+                        }
+
                         "speed" -> {
                             Text(
                                 text = "播放倍速（按返回或下键收起）",
@@ -223,6 +280,7 @@ fun BoxScope.PlayerOverlayMenu(
                         val epNum = state.currentEpisode?.number ?: (state.currentIndex + 1)
                         val infoParts = listOf(
                             "第 $epNum / ${state.episodes.size} 集",
+                            state.qualityBadgeText,
                             PlaybackController.formatSpeed(state.speed),
                             state.routeLabel,
                             if (state.preloadedNext) "下一集已无缝就绪" else "",
@@ -292,6 +350,19 @@ fun BoxScope.PlayerOverlayMenu(
                         DockPill(
                             label = "选集 $epNum/${state.episodes.size}",
                             onClick = { controller.setEpisodeDrawerVisible(true) }
+                        )
+                    }
+                    item {
+                        val qPill = if (state.effectiveQuality > 0) {
+                            "画质 ${VideoQualityFormat.shortLabel(state.effectiveQuality)}"
+                        } else {
+                            "画质 ${VideoQualityFormat.shortLabel(state.preferredQuality)}"
+                        }
+                        DockPill(
+                            label = qPill,
+                            selected = state.activeSubPanel == "quality",
+                            modifier = Modifier.focusRequester(qualityBtnFocus),
+                            onClick = { controller.setActiveSubPanel("quality") }
                         )
                     }
                     item {
