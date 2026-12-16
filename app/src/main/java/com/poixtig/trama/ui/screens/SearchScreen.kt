@@ -64,6 +64,7 @@ import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaContentSurface
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -105,6 +106,7 @@ fun SearchScreen(
     var isSearching by remember { mutableStateOf(false) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
+    var loadMoreJob by remember { mutableStateOf<Job?>(null) }
     var statusText by remember { mutableStateOf("") }
 
     var lanSearchUrl by remember { mutableStateOf<String?>(null) }
@@ -129,6 +131,8 @@ fun SearchScreen(
         }
 
         searchJob?.cancel()
+        loadMoreJob?.cancel()
+        loadMoreJob = null
         searchJob = scope.launch {
             isSearching = true
             isLoadingMore = false
@@ -147,7 +151,7 @@ fun SearchScreen(
                     runCatching { firstResultFocus.requestFocus() }
                 }
             }.onFailure { err ->
-                if (uiState.activeKeyword != trimmed) return@onFailure
+                if (err is CancellationException || uiState.activeKeyword != trimmed) return@onFailure
                 isSearching = false
                 statusText = err.message ?: "搜索失败，请重试"
             }
@@ -158,7 +162,8 @@ fun SearchScreen(
         val kw = uiState.activeKeyword
         if (kw.isBlank() || isSearching || isLoadingMore || !uiState.hasMore) return
         val nextPage = uiState.currentPage + 1
-        scope.launch {
+        loadMoreJob?.cancel()
+        loadMoreJob = scope.launch {
             isLoadingMore = true
             runCatching {
                 repository.catalog(page = nextPage, query = kw, force = false)
@@ -169,7 +174,8 @@ fun SearchScreen(
                 uiState.results = merged
                 uiState.currentPage = page.page
                 isLoadingMore = false
-            }.onFailure {
+            }.onFailure { err ->
+                if (err is CancellationException || uiState.activeKeyword != kw) return@onFailure
                 isLoadingMore = false
             }
         }
@@ -177,6 +183,10 @@ fun SearchScreen(
 
     // Back from Stage 2 (results) returns to Stage 1 (keyboard input)
     BackHandler(enabled = uiState.showResults) {
+        searchJob?.cancel()
+        loadMoreJob?.cancel()
+        isSearching = false
+        isLoadingMore = false
         uiState.showResults = false
         scope.launch {
             delay(60L)

@@ -51,6 +51,8 @@ import com.poixtig.trama.ui.components.formatDurationMs
 import com.poixtig.trama.ui.theme.TramaPalette
 import com.poixtig.trama.ui.theme.tramaContentSurface
 import com.poixtig.trama.ui.theme.tramaFocusableGlass
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -82,6 +84,7 @@ fun DetailScreen(
     var isLoading by remember(drama.id) { mutableStateOf(true) }
     var errorMsg by remember(drama.id) { mutableStateOf<String?>(null) }
     var pendingAutoPlay by remember(drama.id) { mutableStateOf(false) }
+    var loadDetailJob by remember(drama.id) { mutableStateOf<Job?>(null) }
 
     val playFocusRequester = remember { FocusRequester() }
     val restartFocusRequester = remember { FocusRequester() }
@@ -91,26 +94,32 @@ fun DetailScreen(
     val emptyRetryFocusRequester = remember { FocusRequester() }
 
     fun loadDetail(force: Boolean = false) {
-        scope.launch {
+        val targetDramaId = drama.id
+        loadDetailJob?.cancel()
+        loadDetailJob = scope.launch {
             isLoading = true
             errorMsg = null
             runCatching { repository.detail(drama, forceRefresh = force) }
                 .onSuccess { loaded ->
+                    if (drama.id != targetDramaId) return@onSuccess
                     detail = loaded
                     isLoading = false
                     TramaDiagnostics.info("DETAIL", "加载成功《${loaded.drama.title}》共 ${loaded.episodes.size} 集")
                     if (pendingAutoPlay && loaded.episodes.isNotEmpty()) {
                         pendingAutoPlay = false
-                        val prog = libraryStore.getProgress(drama.id)
+                        val prog = libraryStore.getProgress(targetDramaId)
                         val idx = if (prog == null) 0 else loaded.episodes.indexOfFirst { it.number == prog.episodeNumber }.coerceAtLeast(0)
                         onPlay(loaded.drama, loaded.episodes, idx)
                     }
                 }
-                .onFailure {
+                .onFailure { err ->
+                    if (err is CancellationException || drama.id != targetDramaId) return@onFailure
                     pendingAutoPlay = false
-                    errorMsg = it.message ?: "剧集详情加载失败"
+                    errorMsg = err.message ?: "剧集详情加载失败"
                     isLoading = false
                     TramaDiagnostics.warn("DETAIL", "加载失败《${drama.title}》: $errorMsg")
+                    delay(60L)
+                    runCatching { retryFocusRequester.requestFocus() }
                 }
         }
     }

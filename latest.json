@@ -1,7 +1,7 @@
 {
-  "versionCode": 23,
-  "versionName": "1.0.22",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.22/Trama-v1.0.22-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.22/Trama-v1.0.22-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.22（盲区深度加固：OTA 断点复用与取消 + 搜索单飞 + Go 流代理内存封顶）：\n1. OTA 安装权限授权后免重复下载：已完整下载并校验 PK 头的安装包在授权「允许安装未知应用」后直接复用拉起安装，支持下载中随时一键取消并立即中断连接；\n2. 搜索页单飞防竞态：快速连点热词或手机扫码连续推词时自动取消旧搜索协程；\n3. Go 原生流媒体代理内存收紧：本地会话池上限从 8 个/10 分钟收紧至 3 个/3 分钟，单集 CENC 解密流缓存封顶 48 MB，大幅降低 1GB 老盒子连续刷剧时的原生堆占用。"
+  "versionCode": 24,
+  "versionName": "1.0.23",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.23/Trama-v1.0.23-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.23/Trama-v1.0.23-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.23（失效链接快速切源 + 详情/搜索全链路单飞加固）：\n1. 播放器 401/403/404/410 快速熔断：遇到已过期或失效直链不再无效重试 4 次白等十几秒，立即触发自动切线/重取地址；\n2. 详情页单飞与错误自动获焦：快速连按重试或切换剧目时自动取消旧请求并校验剧目 ID，加载失败后焦点自动落到「重试」按钮；\n3. 搜索分页单飞与返回即取消：翻页请求纳入单飞管理，发起新搜索或按返回键时立即取消旧搜索与分页协程。"
 }
