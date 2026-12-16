@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +68,7 @@ fun HomeScreen(
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var lastFocusedDramaIndex by remember(activeGenre) { mutableIntStateOf(-1) }
 
     fun load(genre: String, more: Boolean = false, force: Boolean = false) {
         if (more && (isLoadingMore || isLoading)) return
@@ -131,7 +133,7 @@ fun HomeScreen(
                     var focused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                            .then(if (idx == 0 && lastFocusedDramaIndex !in items.indices) Modifier.focusRequester(firstFocusRequester) else Modifier)
                             .then(
                                 if (idx == 0 && leftExitFocusRequester != null) {
                                     Modifier.focusProperties { left = leftExitFocusRequester }
@@ -213,7 +215,12 @@ fun HomeScreen(
                         DramaPosterCard(
                             drama = drama,
                             repository = repository,
-                            onClick = { onOpenDrama(drama) },
+                            onClick = {
+                                lastFocusedDramaIndex = idx
+                                onOpenDrama(drama)
+                            },
+                            onFocused = { lastFocusedDramaIndex = idx },
+                            focusRequester = if (lastFocusedDramaIndex == idx) firstFocusRequester else null,
                             leftExitFocusRequester = if (idx % 5 == 0) leftExitFocusRequester else null
                         )
                     }

@@ -114,11 +114,14 @@ fun PlayerScreen(
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> controller.onBackgrounded()
+                Lifecycle.Event.ON_PAUSE -> controller.onPaused()
+                Lifecycle.Event.ON_STOP -> controller.onBackgrounded()
                 Lifecycle.Event.ON_RESUME -> {
-                    playerViewRef?.let { pv ->
-                        pv.player = null
-                        pv.player = controller.player
+                    if (controller.consumeSurfaceDetached()) {
+                        playerViewRef?.let { pv ->
+                            pv.player = null
+                            pv.player = controller.player
+                        }
                     }
                     controller.onForegrounded()
                 }

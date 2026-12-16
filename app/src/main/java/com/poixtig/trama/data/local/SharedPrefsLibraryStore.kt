@@ -5,9 +5,14 @@ import com.poixtig.trama.domain.model.AppSettings
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.model.WatchProgress
 import com.poixtig.trama.domain.repository.LibraryStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -17,6 +22,9 @@ class SharedPrefsLibraryStore(
 ) : LibraryStore {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     private val _favorites = MutableStateFlow(loadFavorites())
     override val favorites: StateFlow<List<Drama>> = _favorites.asStateFlow()
@@ -36,20 +44,25 @@ class SharedPrefsLibraryStore(
         if (existingIdx >= 0) {
             current.removeAt(existingIdx)
         } else {
-            current.add(0, drama)
+            current.add(0, drama.copy(description = ""))
         }
         val capped = current.take(MAX_FAVORITES)
         _favorites.value = capped
-        prefs.edit().putString(KEY_FAVORITES, json.encodeToString(capped)).apply()
+        persistScope.launch {
+            runCatching { prefs.edit().putString(KEY_FAVORITES, json.encodeToString(capped)).apply() }
+        }
     }
 
     override fun recordProgress(progress: WatchProgress) {
+        val leanProgress = progress.copy(drama = progress.drama.copy(description = ""))
         val current = _history.value.toMutableList()
-        current.removeAll { it.drama.id == progress.drama.id }
-        current.add(0, progress)
+        current.removeAll { it.drama.id == leanProgress.drama.id }
+        current.add(0, leanProgress)
         val capped = current.take(MAX_HISTORY)
         _history.value = capped
-        prefs.edit().putString(KEY_HISTORY, json.encodeToString(capped)).apply()
+        persistScope.launch {
+            runCatching { prefs.edit().putString(KEY_HISTORY, json.encodeToString(capped)).apply() }
+        }
     }
 
     override fun getProgress(dramaId: String): WatchProgress? =
@@ -58,18 +71,24 @@ class SharedPrefsLibraryStore(
     override fun removeHistory(dramaId: String) {
         val updated = _history.value.filterNot { it.drama.id == dramaId }
         _history.value = updated
-        prefs.edit().putString(KEY_HISTORY, json.encodeToString(updated)).apply()
+        persistScope.launch {
+            runCatching { prefs.edit().putString(KEY_HISTORY, json.encodeToString(updated)).apply() }
+        }
     }
 
     override fun clearHistory() {
         _history.value = emptyList()
-        prefs.edit().remove(KEY_HISTORY).apply()
+        persistScope.launch {
+            runCatching { prefs.edit().remove(KEY_HISTORY).apply() }
+        }
     }
 
     override fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val updated = transform(_settings.value)
         _settings.value = updated
-        prefs.edit().putString(KEY_SETTINGS, json.encodeToString(updated)).apply()
+        persistScope.launch {
+            runCatching { prefs.edit().putString(KEY_SETTINGS, json.encodeToString(updated)).apply() }
+        }
     }
 
     private fun loadFavorites(): List<Drama> = runCatching {

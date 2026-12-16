@@ -215,13 +215,12 @@ fun SearchScreen(
     // On-demand LAN Phone QR search server (only active in Stage 1 input mode)
     DisposableEffect(uiState.showResults) {
         if (!uiState.showResults) {
-            val base = lanServer.start { remoteKw ->
+            val url = lanServer.start(path = "/search") { remoteKw ->
                 scope.launch(Dispatchers.Main) {
                     if (remoteKw.isNotBlank()) executeSearch(remoteKw)
                 }
             }
-            if (!base.isNullOrBlank()) {
-                val url = "${base.trimEnd('/')}/search"
+            if (!url.isNullOrBlank()) {
                 lanSearchUrl = url
                 lanQrBitmap = TramaLanLogServer.generateQrBitmap(url, 260)?.asImageBitmap()
             }

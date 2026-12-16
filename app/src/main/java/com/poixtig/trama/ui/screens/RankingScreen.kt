@@ -79,6 +79,7 @@ fun RankingScreen(
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var lastFocusedRankIndex by remember(activeBoardId) { mutableIntStateOf(-1) }
 
     LaunchedEffect(coreReady) {
         if (!coreReady) return@LaunchedEffect
@@ -193,7 +194,7 @@ fun RankingScreen(
                 var focused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
-                        .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                        .then(if (idx == 0 && lastFocusedRankIndex !in items.indices) Modifier.focusRequester(firstFocusRequester) else Modifier)
                         .then(
                             if (idx == 0 && leftExitFocusRequester != null) {
                                 Modifier.focusProperties { left = leftExitFocusRequester }
@@ -205,7 +206,7 @@ fun RankingScreen(
                             shape = RoundedCornerShape(999.dp),
                             selected = selected,
                             focusScale = 1.04f,
-                            onFocusChange = { focused = it },
+                            onFocusChange = { focused = it; if (it) onFocused?.invoke() },
                             onClick = { activeBoardId = board.id }
                         )
                         .padding(horizontal = 18.dp, vertical = 8.dp)
@@ -278,8 +279,13 @@ fun RankingScreen(
                         RankingDramaRowCard(
                             ranked = ranked,
                             repository = repository,
+                            focusRequester = if (lastFocusedRankIndex == idx) firstFocusRequester else null,
                             leftExitFocusRequester = if (idx % 2 == 0) leftExitFocusRequester else null,
-                            onClick = { onOpenDrama(ranked.drama) }
+                            onFocused = { lastFocusedRankIndex = idx },
+                            onClick = {
+                                lastFocusedRankIndex = idx
+                                onOpenDrama(ranked.drama)
+                            }
                         )
                     }
                 }
@@ -292,7 +298,9 @@ fun RankingScreen(
 private fun RankingDramaRowCard(
     ranked: RankedDrama,
     repository: DramaRepository,
+    focusRequester: FocusRequester? = null,
     leftExitFocusRequester: FocusRequester?,
+    onFocused: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -307,6 +315,7 @@ private fun RankingDramaRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(
                 if (leftExitFocusRequester != null) {
                     Modifier.focusProperties { left = leftExitFocusRequester }

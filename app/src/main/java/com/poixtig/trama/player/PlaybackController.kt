@@ -138,8 +138,12 @@ class PlaybackController(
     private var consecutiveSeekTaps = 0
     private var savedResumeApplied = false
     private var isInBackground = false
+    private var surfaceDetached = false
     private var backgroundResumePositionMs = -1L
     private var needsRebindAfterBackground = false
+    private var autoFallbackCount = 0
+    private var lastPersistedIndex = -1
+    private var lastPersistedPosMs = -1L
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -162,6 +166,7 @@ class PlaybackController(
             }
 
             activePlan = tag.plan
+            autoFallbackCount = 0
             if (preloadedIndex == tag.index) {
                 preloadedIndex = -1
                 preloadedPlan = null
@@ -222,6 +227,7 @@ class PlaybackController(
                 }
 
                 Player.STATE_READY -> {
+                    autoFallbackCount = 0
                     bufferingDebounceJob?.cancel()
                     val dur = player.duration.coerceAtLeast(0L)
                     val pos = player.currentPosition.coerceAtLeast(0L)
@@ -284,7 +290,7 @@ class PlaybackController(
         loadEpisode(_state.value.currentIndex, applyResume = true, showInitialBanner = false)
     }
 
-    fun onBackgrounded() {
+    fun onPaused() {
         if (isInBackground) return
         isInBackground = true
         seekHudHideJob?.cancel()
@@ -295,11 +301,26 @@ class PlaybackController(
             player.playWhenReady = false
             player.pause()
         }
-        // Detach video surface cleanly to avoid OMX.MS.HEVC.Decoder Error 0x80001013 on TV Surface teardown
-        runCatching { player.clearVideoSurface() }
         persistCurrentProgress(forceFinished = false)
         _state.update { it.copy(isPlaying = false, showBufferingIndicator = false) }
         TramaDiagnostics.info("PLAYER", "应用切入后台，已自动暂停播放")
+    }
+
+    fun onBackgrounded() {
+        if (!isInBackground) {
+            onPaused()
+        }
+        if (!surfaceDetached) {
+            surfaceDetached = true
+            // Detach video surface cleanly on ON_STOP to avoid OMX.MS.HEVC.Decoder Error 0x80001013
+            runCatching { player.clearVideoSurface() }
+        }
+    }
+
+    fun consumeSurfaceDetached(): Boolean {
+        val wasDetached = surfaceDetached
+        surfaceDetached = false
+        return wasDetached
     }
 
     @OptIn(UnstableApi::class)
@@ -352,10 +373,19 @@ class PlaybackController(
         lastSeekElapsedMs = now
 
         val baseStep = kotlin.math.abs(deltaMs)
-        val effectiveStep = when {
-            consecutiveSeekTaps >= 5 -> baseStep * 3L // 15s
-            consecutiveSeekTaps >= 3 -> baseStep * 2L // 10s
-            else -> baseStep                          // 5s
+        val isLongVideo = duration >= 180_000L
+        val effectiveStep = if (isLongVideo) {
+            when {
+                consecutiveSeekTaps >= 5 -> baseStep * 6L // 30s
+                consecutiveSeekTaps >= 3 -> baseStep * 3L // 15s
+                else -> baseStep * 2L                     // 10s
+            }
+        } else {
+            when {
+                consecutiveSeekTaps >= 5 -> baseStep * 3L // 15s
+                consecutiveSeekTaps >= 3 -> baseStep * 2L // 10s
+                else -> baseStep                          // 5s
+            }
         }
         val signedDelta = effectiveStep * dir
         val target = (player.currentPosition + signedDelta).coerceIn(0L, duration)
@@ -669,6 +699,7 @@ class PlaybackController(
 
         val previousSession = activePlan?.session.orEmpty()
         activePlan = null
+        autoFallbackCount = 0
         _progress.value = PlaybackProgress()
 
         val cachedPlan = if (preloadedIndex == index) preloadedPlan else null
@@ -774,13 +805,16 @@ class PlaybackController(
     private fun handlePlaybackError(reason: String) {
         val current = activePlan
         val episode = _state.value.currentEpisode
-        if (current != null && current.hasAlternative && episode != null) {
+        if (current != null && current.hasAlternative && episode != null && autoFallbackCount < MAX_AUTO_FALLBACKS) {
+            autoFallbackCount++
+            val backoffMs = (autoFallbackCount * 500L).coerceAtMost(1_500L)
             resolveJob?.cancel()
-            TramaDiagnostics.warn("PLAYER", "尝试自动切换备用线路 (当前 ${current.routeIndex + 1}/${current.routeCount})")
+            TramaDiagnostics.warn("PLAYER", "尝试自动切换备用线路 #$autoFallbackCount (当前 ${current.routeIndex + 1}/${current.routeCount}, 退避 ${backoffMs}ms)")
             showToast("当前线路异常，正在切换备用线路...")
             val resumePosMs = player.currentPosition.coerceAtLeast(0L)
             resolveJob = scope.launch {
                 try {
+                    delay(backoffMs)
                     val nextPlan = repository.fallbackPlayback(current)
                     startPlan(
                         plan = nextPlan,
@@ -871,8 +905,13 @@ class PlaybackController(
                 if (st.showSeekHud || st.showMenuDock) {
                     _progress.value = PlaybackProgress(pos, dur, buf)
                 }
-                if (++tick % 10 == 0 && pos > 1_000L && !isInBackground) {
-                    persistCurrentProgress(forceFinished = false)
+                if (++tick % 10 == 0 && pos > 1_000L && !isInBackground && player.isPlaying) {
+                    val curIdx = st.currentIndex
+                    if (curIdx != lastPersistedIndex || kotlin.math.abs(pos - lastPersistedPosMs) >= 1_000L) {
+                        lastPersistedIndex = curIdx
+                        lastPersistedPosMs = pos
+                        persistCurrentProgress(forceFinished = false)
+                    }
                 }
             }
         }
@@ -924,6 +963,7 @@ class PlaybackController(
     companion object {
         private const val SWITCH_THROTTLE_MS = 160L
         private const val BUFFERING_DEBOUNCE_MS = 650L
+        private const val MAX_AUTO_FALLBACKS = 3
 
         fun formatSpeed(speed: Float): String {
             return if (speed % 1f == 0f) "${speed.toInt()}.0x" else "${speed}x"

@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "1.0.19",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.19/Trama-v1.0.19-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.19/Trama-v1.0.19-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.19（四维专家审计 P0 级稳定性与焦点治理专项修复）：\n1. 核心初始化失败恢复闭环：启动初始化失败页新增自动获焦的「重新初始化」与「查看诊断日志」按钮，杜绝无落点死胡同；\n2. JNI 跨层硬超时与有界并发隔离：Kotlin 超时时长透传至 Go 原生核心 context.WithTimeout 硬中断，配合 8 并发上限独立 JNI 调度池，杜绝弱网下 IO 线程泄漏与假死；\n3. 低配 TV 长时运行内存防线：新增 onTrimMemory / onLowMemory 自动释放海报与详情内存缓存，并在前台每 30 分钟定期巡检磁盘缓存预算，提升 1GB 内存设备 12 小时连续运行稳定性；\n4. 选集分组与空态焦点加固：选集分组栏稳定 key 防止切换丢焦、首行分集上键精准回落当前分组胶囊，详情页空分集态补充可获焦「刷新分集」按钮。"
+  "versionCode": 21,
+  "versionName": "1.0.20",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.20/Trama-v1.0.20-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.20/Trama-v1.0.20-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.20（四维专家审计 P1 级体验、并发与性能专项修复）：\n1. 精准快进步进修正：短剧（<3分钟）快进/快退按 5s→10s→15s 精准递增，长视频自动适配 10s→15s→30s，不再出现连按跳半集；\n2. 一键续播单飞防竞态：追剧页快捷续播增加单飞任务取消、路由状态守卫与返回键中止，杜绝弱网连按劫持页面；\n3. 主线程零序列化卡顿：播放进度与追剧历史全部切至单线程串行 IO 异步落盘并裁剪冗余简介字段，暂停态不再无效刷盘；\n4. 列表返回精准焦点记忆：首页、片库、榜单从详情页返回后自动恢复至离开前的原海报卡片；\n5. 局域网扫码服务加固：限制 4 线程固定池 + 8 并发上限、每次启动生成 6 位一次性安全 Token，空闲 10 分钟自动关闭；\n6. 播放生命周期细化与回退熔断：区分轻量 ON_PAUSE 与切后台 ON_STOP 消除系统弹窗黑闪，备用线路自动回退增加退避延迟与单集 3 次上限。"
 }

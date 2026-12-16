@@ -18,7 +18,12 @@ import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.security.SecureRandom
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Lightweight on-demand LAN HTTP server for:
@@ -28,21 +33,29 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class TramaLanLogServer {
     private val running = AtomicBoolean(false)
+    private val lastActivityMs = AtomicLong(0L)
+    private val concurrencyPermits = Semaphore(MAX_CONCURRENT_CLIENTS)
     @Volatile
     private var serverSocket: ServerSocket? = null
     @Volatile
     private var acceptThread: Thread? = null
     @Volatile
+    private var workerPool: ExecutorService? = null
+    @Volatile
+    private var sessionToken: String = ""
+    @Volatile
     private var searchCallback: ((String) -> Unit)? = null
 
-    fun start(onSearchKeyword: ((String) -> Unit)? = null): String? {
+    fun start(path: String = "/", onSearchKeyword: ((String) -> Unit)? = null): String? {
+        val cleanPath = if (path.startsWith("/")) path else "/$path"
         if (onSearchKeyword != null) {
             searchCallback = onSearchKeyword
         }
+        lastActivityMs.set(System.currentTimeMillis())
         if (running.get()) {
             val port = serverSocket?.localPort ?: return null
             val ip = resolveLanIpv4() ?: return null
-            return "http://$ip:$port/"
+            return "http://$ip:$port$cleanPath?t=$sessionToken"
         }
 
         val ip = resolveLanIpv4() ?: run {
@@ -51,20 +64,53 @@ class TramaLanLogServer {
         }
 
         return runCatching {
-            val sock = ServerSocket(0)
+            val token = generateSessionToken()
+            sessionToken = token
+            val sock = ServerSocket(0).apply { soTimeout = 15_000 }
             serverSocket = sock
+            val pool = Executors.newFixedThreadPool(WORKER_THREADS) { r ->
+                Thread(r, "trama-lan-worker").apply { isDaemon = true }
+            }
+            workerPool = pool
             running.set(true)
-            val url = "http://$ip:${sock.localPort}/"
-            TramaDiagnostics.info("DIAG", "局域网服务已启动: $url")
+            lastActivityMs.set(System.currentTimeMillis())
+            val url = "http://$ip:${sock.localPort}$cleanPath?t=$token"
+            TramaDiagnostics.info("DIAG", "局域网服务已启动: http://$ip:${sock.localPort}$cleanPath")
 
             acceptThread = Thread({
                 while (running.get()) {
+                    if (System.currentTimeMillis() - lastActivityMs.get() > IDLE_TIMEOUT_MS) {
+                        TramaDiagnostics.info("DIAG", "局域网服务空闲超过 10 分钟，已自动关闭")
+                        stop()
+                        break
+                    }
                     val client = try {
                         sock.accept()
+                    } catch (_: java.net.SocketTimeoutException) {
+                        continue
                     } catch (_: Exception) {
                         break
                     }
-                    Thread({ handleClient(client) }, "trama-lan-client").start()
+                    if (!concurrencyPermits.tryAcquire()) {
+                        runCatching {
+                            client.use { c ->
+                                writeSimpleResponse(c, "503 Service Unavailable", "text/plain; charset=utf-8", "Too many concurrent requests")
+                            }
+                        }
+                        continue
+                    }
+                    runCatching {
+                        pool.execute {
+                            try {
+                                handleClient(client)
+                            } finally {
+                                concurrencyPermits.release()
+                            }
+                        }
+                    }.onFailure {
+                        concurrencyPermits.release()
+                        runCatching { client.close() }
+                    }
                 }
             }, "trama-lan-accept").apply {
                 isDaemon = true
@@ -81,8 +127,11 @@ class TramaLanLogServer {
         searchCallback = null
         if (!running.getAndSet(false)) return
         runCatching { serverSocket?.close() }
+        runCatching { workerPool?.shutdownNow() }
         serverSocket = null
+        workerPool = null
         acceptThread = null
+        sessionToken = ""
         TramaDiagnostics.info("DIAG", "局域网服务已关闭")
     }
 
@@ -98,6 +147,12 @@ class TramaLanLogServer {
                 val rawTarget = requestLine.split(" ").getOrNull(1).orEmpty()
                 val path = rawTarget.substringBefore("?")
                 val queryPart = rawTarget.substringAfter("?", "")
+                val reqToken = parseQueryParam(queryPart, "t")
+                if (sessionToken.isBlank() || reqToken != sessionToken) {
+                    writeSimpleResponse(client, "403 Forbidden", "text/plain; charset=utf-8", "Invalid or expired session token")
+                    return
+                }
+                lastActivityMs.set(System.currentTimeMillis())
 
                 when (path) {
                     "/download" -> {
@@ -120,7 +175,7 @@ class TramaLanLogServer {
                     }
 
                     "/search" -> {
-                        writeSimpleResponse(client, "200 OK", "text/html; charset=utf-8", buildSearchHtml())
+                        writeSimpleResponse(client, "200 OK", "text/html; charset=utf-8", buildSearchHtml(sessionToken))
                     }
 
                     "/api/search" -> {
@@ -136,7 +191,7 @@ class TramaLanLogServer {
 
                     else -> {
                         val bundle = TramaDiagnostics.exportDiagnosticBundle()
-                        writeSimpleResponse(client, "200 OK", "text/html; charset=utf-8", buildViewerHtml(bundle))
+                        writeSimpleResponse(client, "200 OK", "text/html; charset=utf-8", buildViewerHtml(bundle, sessionToken))
                     }
                 }
             }
@@ -185,7 +240,7 @@ class TramaLanLogServer {
         return out.toString(StandardCharsets.US_ASCII.name())
     }
 
-    private fun buildSearchHtml(): String = """
+    private fun buildSearchHtml(token: String): String = """
         <!doctype html>
         <html lang="zh-CN">
         <head>
@@ -223,7 +278,7 @@ class TramaLanLogServer {
               var v = (q.value || '').trim();
               if (!v) { m.textContent = '请输入关键词'; return; }
               m.textContent = '正在推送到电视...';
-              fetch('/api/search?q=' + encodeURIComponent(v))
+              fetch('/api/search?t=$token&q=' + encodeURIComponent(v))
                 .then(function(r) { return r.json(); })
                 .then(function(d) {
                   if (d && d.ok) { m.textContent = '已发送「' + v + '」，请查看电视屏幕'; }
@@ -236,7 +291,7 @@ class TramaLanLogServer {
         </html>
     """.trimIndent()
 
-    private fun buildViewerHtml(bundle: String): String {
+    private fun buildViewerHtml(bundle: String, token: String): String {
         val entries = TramaDiagnostics.entries.value
         val crashCount = entries.count { it.level == LogLevel.CRASH }
         val warnErrCount = entries.count { it.level != LogLevel.INFO }
@@ -267,8 +322,8 @@ class TramaLanLogServer {
                 <h1>Trama v${BuildConfig.VERSION_NAME} 运行日志与崩溃报告</h1>
                 <div class="meta">共 ${entries.size} 条记录 · 告警/错误 $warnErrCount 条 · 崩溃报告 $crashCount 条</div>
                 <div class="actions">
-                  <a class="btn" href="/download">下载完整诊断包 (.txt)</a>
-                  <a class="btn btn-secondary" href="/">刷新最新日志</a>
+                  <a class="btn" href="/download?t=$token">下载完整诊断包 (.txt)</a>
+                  <a class="btn btn-secondary" href="/?t=$token">刷新最新日志</a>
                 </div>
                 <pre>$escaped</pre>
               </div>
@@ -278,6 +333,16 @@ class TramaLanLogServer {
     }
 
     companion object {
+        private const val WORKER_THREADS = 4
+        private const val MAX_CONCURRENT_CLIENTS = 8
+        private const val IDLE_TIMEOUT_MS = 10 * 60 * 1000L
+        private const val TOKEN_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"
+        private val secureRandom = SecureRandom()
+
+        private fun generateSessionToken(): String = buildString(6) {
+            repeat(6) { append(TOKEN_CHARS[secureRandom.nextInt(TOKEN_CHARS.length)]) }
+        }
+
         fun isAllowedLanPeer(address: InetAddress?): Boolean {
             if (address == null) return false
             return address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress

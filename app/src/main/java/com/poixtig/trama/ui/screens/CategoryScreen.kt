@@ -62,6 +62,7 @@ fun CategoryScreen(
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var lastFocusedDramaIndex by remember(selectedCategory.id) { mutableIntStateOf(-1) }
 
     fun fetchPage(category: CatalogCategory, page: Int, force: Boolean = false) {
         if (page > 1 && (isLoadingMore || isLoading)) return
@@ -127,7 +128,7 @@ fun CategoryScreen(
                 var focused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
-                        .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                        .then(if (idx == 0 && lastFocusedDramaIndex !in dramas.indices) Modifier.focusRequester(firstFocusRequester) else Modifier)
                         .then(
                             if (idx == 0 && leftExitFocusRequester != null) {
                                 Modifier.focusProperties { left = leftExitFocusRequester }
@@ -167,7 +168,31 @@ fun CategoryScreen(
 
             errorMsg != null && dramas.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = errorMsg.orEmpty(), color = TramaPalette.TextSecondary)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = errorMsg.orEmpty(), color = TramaPalette.TextSecondary)
+                        Spacer(modifier = Modifier.height(14.dp))
+                        var retryFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .then(
+                                    if (leftExitFocusRequester != null) {
+                                        Modifier.focusProperties { left = leftExitFocusRequester }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .tramaFocusableGlass(
+                                    onFocusChange = { retryFocused = it },
+                                    onClick = { fetchPage(selectedCategory, page = 1, force = true) }
+                                )
+                                .padding(horizontal = 22.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "重新加载",
+                                color = if (retryFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
+                            )
+                        }
+                    }
                 }
             }
 
@@ -184,7 +209,12 @@ fun CategoryScreen(
                         DramaPosterCard(
                             drama = drama,
                             repository = repository,
-                            onClick = { onOpenDrama(drama) },
+                            onClick = {
+                                lastFocusedDramaIndex = idx
+                                onOpenDrama(drama)
+                            },
+                            onFocused = { lastFocusedDramaIndex = idx },
+                            focusRequester = if (lastFocusedDramaIndex == idx) firstFocusRequester else null,
                             leftExitFocusRequester = if (idx % 5 == 0) leftExitFocusRequester else null
                         )
                     }

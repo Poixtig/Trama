@@ -11,7 +11,7 @@ import androidx.compose.ui.input.key.type
  * - Full-screen (no overlay):
  *     - UP / CH+  -> seamless previous episode
  *     - DOWN / CH- -> seamless next episode
- *     - LEFT / RIGHT tap -> +/- 10s seek with minimal bottom progress bar
+ *     - LEFT / RIGHT tap -> adaptive 5s/10s/15s seek with minimal bottom progress bar
  *     - RIGHT long-press -> 3.0x boost speed
  *     - OK / ENTER / PLAY_PAUSE -> pause + open bottom interactive dock (or resume)
  *     - MENU / INFO / SETTINGS -> open bottom interactive dock WITHOUT pausing
@@ -102,7 +102,7 @@ class PlayerKeyHandler(
                     val now = SystemClock.elapsedRealtime()
                     if (native.repeatCount == 0 || now - lastLeftSeekMs >= 260L) {
                         lastLeftSeekMs = now
-                        controller.seekBy(-10_000L)
+                        controller.seekBy(-5_000L)
                     }
                     true
                 }
@@ -131,7 +131,7 @@ class PlayerKeyHandler(
                         rightLongPressTriggered = false
                         controller.setBoostSpeed(false)
                     } else {
-                        controller.seekBy(+10_000L)
+                        controller.seekBy(+5_000L)
                     }
                     true
                 }

@@ -73,7 +73,9 @@ import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 import com.poixtig.trama.updater.UpdateCheckResult
 import com.poixtig.trama.updater.UpdateInfo
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private sealed interface TramaRoute {
@@ -106,6 +108,7 @@ fun TramaApp(
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var showExitDialog by remember { mutableStateOf(false) }
     var quickResumeMessage by remember { mutableStateOf<String?>(null) }
+    var quickResumeJob by remember { mutableStateOf<Job?>(null) }
     var isMainFocused by remember { mutableStateOf(false) }
 
     // Hoisted search state survives Detail/Player navigation roundtrips
@@ -176,6 +179,11 @@ fun TramaApp(
         when {
             showExitDialog -> showExitDialog = false
             pendingUpdate != null -> pendingUpdate = null
+            quickResumeMessage != null -> {
+                quickResumeJob?.cancel()
+                quickResumeJob = null
+                quickResumeMessage = null
+            }
             route is TramaRoute.Player -> {
                 val d = (route as TramaRoute.Player).drama
                 val det = TramaRoute.Detail(d)
@@ -196,12 +204,14 @@ fun TramaApp(
         route = det
     }
 
-    // Short-drama express resume from Watch History: jump straight into PlayerScreen
+    // Short-drama express resume from Watch History: single-flight with route guard
     val quickResumeDrama: (WatchProgress) -> Unit = { progress ->
-        scope.launch {
+        quickResumeJob?.cancel()
+        quickResumeJob = scope.launch {
             quickResumeMessage = "正在续播《${progress.drama.title}》第 ${progress.episodeNumber} 集..."
             runCatching { container.dramaRepository.detail(progress.drama, forceRefresh = false) }
                 .onSuccess { loaded ->
+                    if (!isActive || route !is TramaRoute.Main) return@onSuccess
                     quickResumeMessage = null
                     if (loaded.episodes.isNotEmpty()) {
                         val idx = loaded.episodes.indexOfFirst { it.number == progress.episodeNumber }.coerceAtLeast(0)
@@ -214,6 +224,7 @@ fun TramaApp(
                     }
                 }
                 .onFailure {
+                    if (!isActive || route !is TramaRoute.Main) return@onFailure
                     quickResumeMessage = null
                     openDrama(progress.drama)
                 }
