@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -85,8 +86,9 @@ fun HomeScreen(
                 repository.recommendations(genre = genre, more = more, force = force)
             }.onSuccess { page ->
                 if (genre != activeGenre) return@onSuccess
-                items = if (more) (items + page.items).distinctBy { it.id } else page.items
-                hasMore = page.hasMore
+                val merged = if (more) (items + page.items).distinctBy { it.id } else page.items
+                items = merged.take(240)
+                hasMore = page.hasMore && items.size < 240
                 isLoading = false
                 isLoadingMore = false
             }.onFailure { err ->
@@ -223,6 +225,45 @@ fun HomeScreen(
                             focusRequester = if (lastFocusedDramaIndex == idx) firstFocusRequester else null,
                             leftExitFocusRequester = if (idx % 5 == 0) leftExitFocusRequester else null
                         )
+                    }
+                    if (!hasMore && items.isNotEmpty() && !isLoadingMore) {
+                        item(span = { GridItemSpan(5) }) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                var refreshBatchFocused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier
+                                        .then(
+                                            if (leftExitFocusRequester != null) {
+                                                Modifier.focusProperties { left = leftExitFocusRequester }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .tramaFocusableGlass(
+                                            shape = RoundedCornerShape(14.dp),
+                                            onFocusChange = { refreshBatchFocused = it },
+                                            onClick = {
+                                                lastFocusedDramaIndex = -1
+                                                scope.launch { runCatching { gridState.scrollToItem(0) } }
+                                                load(activeGenre, force = true)
+                                            }
+                                        )
+                                        .padding(horizontal = 26.dp, vertical = 11.dp)
+                                ) {
+                                    Text(
+                                        text = if (items.size >= 240) "已浏览 240 部推荐 · 换一批精选" else "已到底部 · 换一批推荐",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (refreshBatchFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

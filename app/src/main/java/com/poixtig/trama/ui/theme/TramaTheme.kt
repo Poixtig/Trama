@@ -26,6 +26,7 @@ object TramaPalette {
     val TextMuted = Color(0xFF9E9EA8)
 
     val PureWhite = Color(0xFFF0F0F5)
+    val FocusWhite = Color(0xFFE8EAEE)
     val PureBlack = Color(0xFF0B0B0E)
     val Danger = Color(0xFFF59E0B)
 

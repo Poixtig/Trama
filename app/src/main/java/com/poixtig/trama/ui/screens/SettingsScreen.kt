@@ -189,6 +189,15 @@ fun SettingsScreen(
         )
 
         SettingActionRow(
+            title = "老电视边缘防裁切（Overscan 安全区）",
+            modifier = leftBridge,
+            value = if (settings.overscanPadding) "已开启（预留 5% 安全边距）" else "关闭（标准边距）",
+            onClick = {
+                container.libraryStore.updateSettings { it.copy(overscanPadding = !it.overscanPadding) }
+            }
+        )
+
+        SettingActionRow(
             title = "重载内置红果上游配置",
             modifier = leftBridge,
             value = "upstream.json",

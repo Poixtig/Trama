@@ -137,6 +137,7 @@ data class AppSettings(
     val cacheLimitMb: Int = 128,
     val aspectMode: String = "fit",
     val preferredQuality: Int = 0,
+    val overscanPadding: Boolean = false,
     val searchHistory: List<String> = emptyList()
 ) {
     val resolvedAspectMode: AspectMode

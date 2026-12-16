@@ -78,7 +78,7 @@ fun Modifier.tramaFocusableGlass(
     shape: Shape = RoundedCornerShape(14.dp),
     selected: Boolean = false,
     focusScale: Float = 1.04f,
-    focusedBg: Color = TramaPalette.PureWhite,
+    focusedBg: Color = TramaPalette.FocusWhite,
     unfocusedBg: Color = Color(0xFF1A1A21),
     selectedBg: Color = TramaPalette.AccentSoft,
     borderWidth: Dp = 1.dp,

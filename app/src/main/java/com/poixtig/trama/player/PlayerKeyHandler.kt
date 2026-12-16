@@ -54,6 +54,19 @@ class PlayerKeyHandler(
             return false
         }
 
+        // Error overlay open: let Compose focus navigate Retry / Route / Next buttons; handle BACK/MENU cleanly
+        if (state.errorMessage != null && !state.isLoading) {
+            if (code == AndroidKeyEvent.KEYCODE_BACK) {
+                if (event.type == KeyEventType.KeyUp) onBackPressed()
+                return true
+            }
+            if (isMenuToggleKey(code) && state.hasAlternativeRoute) {
+                if (event.type == KeyEventType.KeyUp) controller.switchAlternativeRoute()
+                return true
+            }
+            return false
+        }
+
         // Bottom interactive dock open: let Compose focus navigate pills & sub-panels
         if (state.showMenuDock) {
             if (code == AndroidKeyEvent.KEYCODE_BACK) {

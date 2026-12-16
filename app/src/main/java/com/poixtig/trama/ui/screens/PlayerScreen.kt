@@ -79,6 +79,7 @@ import com.poixtig.trama.ui.components.EpisodeGroupedGrid
 import com.poixtig.trama.ui.components.PlayerOverlayMenu
 import com.poixtig.trama.ui.components.formatDurationMs
 import com.poixtig.trama.ui.theme.TramaPalette
+import com.poixtig.trama.ui.theme.tramaFocusableGlass
 import com.poixtig.trama.ui.theme.tramaLiquidGlassPanel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -105,6 +106,7 @@ fun PlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     val dockPrimaryFocus = remember { FocusRequester() }
     val drawerFocusRequester = remember { FocusRequester() }
+    val errorRetryFocusRequester = remember { FocusRequester() }
 
     var showExitHint by remember { mutableStateOf(false) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
@@ -172,6 +174,13 @@ fun PlayerScreen(
     }
 
     // Deterministic focus handoff between full-screen root, bottom dock, and episode drawer
+    LaunchedEffect(state.errorMessage, state.isLoading) {
+        if (state.errorMessage != null && !state.isLoading) {
+            delay(60L)
+            runCatching { errorRetryFocusRequester.requestFocus() }
+        }
+    }
+
     LaunchedEffect(state.showEpisodeDrawer, state.showMenuDock) {
         when {
             state.showEpisodeDrawer -> {
@@ -284,7 +293,7 @@ fun PlayerScreen(
             exit = fadeOut(tween(150)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 28.dp, bottom = if (state.showMenuDock) 172.dp else 28.dp)
+                .padding(end = 36.dp, bottom = if (state.showMenuDock) 176.dp else 32.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -309,7 +318,7 @@ fun PlayerScreen(
             exit = fadeOut(tween(240)),
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 28.dp, top = 24.dp)
+                .padding(start = 36.dp, top = 28.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -347,10 +356,70 @@ fun PlayerScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "按 确认键(OK) 重试 · 按 上/下 切换分集 · 按 菜单键 切线路",
+                            text = "请使用方向键选择操作",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TramaPalette.TextSecondary
                         )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            var retryFocused by remember { mutableStateOf(false) }
+                            Box(
+                                modifier = Modifier
+                                    .focusRequester(errorRetryFocusRequester)
+                                    .tramaFocusableGlass(
+                                        shape = RoundedCornerShape(12.dp),
+                                        selected = true,
+                                        onFocusChange = { retryFocused = it },
+                                        onClick = { controller.retryCurrent() }
+                                    )
+                                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "重试本集",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (retryFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
+                                )
+                            }
+                            if (state.hasAlternativeRoute) {
+                                var routeFocused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier
+                                        .tramaFocusableGlass(
+                                            shape = RoundedCornerShape(12.dp),
+                                            onFocusChange = { routeFocused = it },
+                                            onClick = { controller.switchAlternativeRoute() }
+                                        )
+                                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "切换线路",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (routeFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
+                                    )
+                                }
+                            }
+                            if (state.currentIndex + 1 < state.episodes.size) {
+                                var nextFocused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier
+                                        .tramaFocusableGlass(
+                                            shape = RoundedCornerShape(12.dp),
+                                            onFocusChange = { nextFocused = it },
+                                            onClick = { controller.switchEpisodeDelta(+1, bypassThrottle = true) }
+                                        )
+                                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "下一集",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (nextFocused) TramaPalette.PureBlack else TramaPalette.PureWhite
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

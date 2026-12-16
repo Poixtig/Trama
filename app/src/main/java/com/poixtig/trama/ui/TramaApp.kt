@@ -27,6 +27,7 @@ import com.poixtig.trama.ui.components.TramaEmblemLoader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +98,7 @@ fun TramaApp(
 ) {
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
+    val appSettings by container.libraryStore.settings.collectAsState()
     var activeTab by remember { mutableStateOf(NavTab.HOME) }
     var route by remember { mutableStateOf<TramaRoute>(TramaRoute.Main) }
     var lastDetail by remember { mutableStateOf<TramaRoute.Detail?>(null) }
@@ -359,6 +361,13 @@ fun TramaApp(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(
+                            if (appSettings.overscanPadding) {
+                                Modifier.padding(horizontal = 24.dp, vertical = 14.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .onFocusChanged { isMainFocused = it.hasFocus }
                         .focusProperties {
                             enter = { if (mainInteractive) FocusRequester.Default else FocusRequester.Cancel }
