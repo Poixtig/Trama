@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -326,7 +327,11 @@ fun BoxScope.PlayerOverlayMenu(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(playFraction)
-                            .background(TramaPalette.PureWhite)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(TramaPalette.AccentLight, TramaPalette.Accent)
+                                )
+                            )
                     )
                 }
 
@@ -349,6 +354,11 @@ fun BoxScope.PlayerOverlayMenu(
                     item {
                         DockPill(
                             label = "选集 $epNum/${state.episodes.size}",
+                            modifier = Modifier.onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) {
+                                    controller.setEpisodeDrawerVisible(true); true
+                                } else false
+                            },
                             onClick = { controller.setEpisodeDrawerVisible(true) }
                         )
                     }
@@ -361,7 +371,13 @@ fun BoxScope.PlayerOverlayMenu(
                         DockPill(
                             label = qPill,
                             selected = state.activeSubPanel == "quality",
-                            modifier = Modifier.focusRequester(qualityBtnFocus),
+                            modifier = Modifier
+                                .focusRequester(qualityBtnFocus)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) {
+                                        controller.setActiveSubPanel("quality"); true
+                                    } else false
+                                },
                             onClick = { controller.setActiveSubPanel("quality") }
                         )
                     }
@@ -369,7 +385,13 @@ fun BoxScope.PlayerOverlayMenu(
                         DockPill(
                             label = "倍速 ${PlaybackController.formatSpeed(state.speed)}",
                             selected = state.activeSubPanel == "speed",
-                            modifier = Modifier.focusRequester(speedBtnFocus),
+                            modifier = Modifier
+                                .focusRequester(speedBtnFocus)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) {
+                                        controller.setActiveSubPanel("speed"); true
+                                    } else false
+                                },
                             onClick = { controller.setActiveSubPanel("speed") }
                         )
                     }

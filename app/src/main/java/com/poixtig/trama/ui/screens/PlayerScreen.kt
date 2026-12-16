@@ -30,7 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import com.poixtig.trama.ui.components.TramaEmblemLoader
+import com.poixtig.trama.ui.components.TramaWaveDotsLoader
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,13 +108,20 @@ fun PlayerScreen(
 
     var showExitHint by remember { mutableStateOf(false) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
-    // Strict background lifecycle guard: pause immediately on ON_PAUSE / ON_STOP, never auto-play in background
+    // Strict background lifecycle guard: pause & clear surface on ON_PAUSE / ON_STOP, rebind cleanly on ON_RESUME
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> controller.onBackgrounded()
-                Lifecycle.Event.ON_RESUME -> controller.onForegrounded()
+                Lifecycle.Event.ON_RESUME -> {
+                    playerViewRef?.let { pv ->
+                        pv.player = null
+                        pv.player = controller.player
+                    }
+                    controller.onForegrounded()
+                }
                 else -> Unit
             }
         }
@@ -232,6 +240,7 @@ fun PlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     player = controller.player
+                    playerViewRef = this
                 }
             },
             update = { view ->
@@ -255,11 +264,7 @@ fun PlayerScreen(
                         .tramaLiquidGlassPanel(shape = RoundedCornerShape(999.dp))
                         .padding(horizontal = 22.dp, vertical = 12.dp)
                 ) {
-                    CircularProgressIndicator(
-                        color = TramaPalette.PureWhite,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    TramaEmblemLoader(size = 28.dp)
                     Text(
                         text = "正在加载第 ${state.currentEpisode?.number ?: (state.currentIndex + 1)} 集...",
                         color = TramaPalette.TextPrimary,
@@ -285,11 +290,7 @@ fun PlayerScreen(
                     .tramaLiquidGlassPanel(shape = RoundedCornerShape(999.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                CircularProgressIndicator(
-                    color = TramaPalette.PureWhite,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(14.dp)
-                )
+                TramaWaveDotsLoader(dotSize = 6.dp, spacing = 4.dp)
                 Text(
                     text = "缓冲中",
                     color = TramaPalette.TextSecondary,
@@ -526,6 +527,15 @@ private fun androidx.compose.foundation.layout.BoxScope.MinimalSeekBarOverlay(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (state.seekDeltaLabel.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = state.seekDeltaLabel,
+                        color = TramaPalette.AccentLight,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = "${formatDurationMs(progress.positionMs)} / ${formatDurationMs(progress.durationMs)}",
@@ -554,7 +564,11 @@ private fun androidx.compose.foundation.layout.BoxScope.MinimalSeekBarOverlay(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(fraction)
-                        .background(TramaPalette.PureWhite)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(TramaPalette.AccentLight, TramaPalette.Accent)
+                            )
+                        )
                 )
             }
         }

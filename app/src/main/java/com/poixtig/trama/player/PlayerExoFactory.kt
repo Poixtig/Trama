@@ -9,12 +9,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.ExoMediaDrm
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.MediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.source.MediaSource
 import com.poixtig.trama.diagnostics.TramaDiagnostics
 import com.poixtig.trama.domain.model.PlaybackPlan
@@ -59,7 +61,12 @@ object PlayerExoFactory {
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        return ExoPlayer.Builder(context.applicationContext)
+        // Enable decoder fallback so MediaTek/MStar TVs (OMX.MS.HEVC.Decoder NO_EXCEEDS_CAPABILITIES)
+        // automatically fall back instead of throwing ERROR_CODE_DECODING_FAILED.
+        val renderersFactory = DefaultRenderersFactory(context.applicationContext)
+            .setEnableDecoderFallback(true)
+
+        return ExoPlayer.Builder(context.applicationContext, renderersFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -72,14 +79,16 @@ object PlayerExoFactory {
         plan: PlaybackPlan,
         tag: EpisodeMediaTag? = null
     ): MediaSource {
+        val isLoopback = plan.url.startsWith("http://127.0.0.1") || plan.url.startsWith("http://localhost")
         val httpFactory = DefaultHttpDataSource.Factory()
             .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+            .setReadTimeoutMs(if (isLoopback) 30_000 else 20_000)
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(plan.headers)
 
         val mediaSourceFactory = DefaultMediaSourceFactory(context.applicationContext)
             .setDataSourceFactory(httpFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(4))
 
         val keyBytes = decodeHexKey(plan.decryptionKey)
         if (keyBytes != null) {

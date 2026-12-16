@@ -80,7 +80,7 @@ fun Modifier.tramaFocusableGlass(
     focusScale: Float = 1.04f,
     focusedBg: Color = TramaPalette.PureWhite,
     unfocusedBg: Color = Color(0xFF1A1A21),
-    selectedBg: Color = Color(0xFF2B2B35),
+    selectedBg: Color = TramaPalette.AccentSoft,
     borderWidth: Dp = 1.dp,
     onFocusChange: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit
@@ -105,8 +105,8 @@ fun Modifier.tramaFocusableGlass(
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            focused -> TramaPalette.PureWhite
-            selected -> Color(0x55FFFFFF)
+            focused -> TramaPalette.AccentLight
+            selected -> TramaPalette.AccentBorder
             else -> Color(0x1FFFFFFF)
         },
         animationSpec = tween(durationMillis = if (reduceMotion) 60 else 140),

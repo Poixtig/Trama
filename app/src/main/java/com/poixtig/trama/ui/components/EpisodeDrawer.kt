@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -61,6 +62,7 @@ fun EpisodeGroupedGrid(
     var selectedGroup by remember(episodes.size, currentIndex) {
         mutableIntStateOf((currentIndex / safePageSize).coerceIn(0, totalGroups - 1))
     }
+    val groupRowState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val gridFirstFocus = remember { FocusRequester() }
 
@@ -68,13 +70,20 @@ fun EpisodeGroupedGrid(
     val endIdx = (startIdx + safePageSize).coerceAtMost(episodes.size)
     val visibleSlice = if (startIdx < endIdx) episodes.subList(startIdx, endIdx) else emptyList()
 
-    LaunchedEffect(selectedGroup) {
-        runCatching { gridState.scrollToItem(0) }
+    LaunchedEffect(selectedGroup, currentIndex) {
+        runCatching { groupRowState.animateScrollToItem(selectedGroup) }
+        val localTarget = if (currentIndex in startIdx until endIdx) {
+            (currentIndex - startIdx - columns).coerceAtLeast(0)
+        } else {
+            0
+        }
+        runCatching { gridState.scrollToItem(localTarget) }
     }
 
     Column(modifier = modifier) {
         if (totalGroups > 1) {
             LazyRow(
+                state = groupRowState,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -170,7 +179,7 @@ fun EpisodeGroupedGrid(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .background(
-                                        if (focused == 1) TramaPalette.PureBlack else TramaPalette.PureWhite,
+                                        if (focused == 1) TramaPalette.Accent else TramaPalette.AccentLight,
                                         CircleShape
                                     )
                             )

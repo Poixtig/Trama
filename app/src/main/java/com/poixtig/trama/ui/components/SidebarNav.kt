@@ -1,6 +1,10 @@
 package com.poixtig.trama.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,15 +72,28 @@ fun SidebarNav(
             .padding(vertical = 22.dp, horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "Trama",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp
-            ),
-            color = TramaPalette.PureWhite,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .background(
+                        Brush.linearGradient(listOf(TramaPalette.AccentLight, TramaPalette.Accent)),
+                        CircleShape
+                    )
+            )
+            Text(
+                text = "Trama",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp
+                ),
+                color = TramaPalette.PureWhite
+            )
+        }
 
         Spacer(modifier = Modifier.height(6.dp))
 
@@ -115,7 +132,7 @@ private fun SidebarItem(
     var focused by remember { mutableStateOf(false) }
     val fg = when {
         focused -> TramaPalette.PureBlack
-        selected -> TramaPalette.PureWhite
+        selected -> TramaPalette.AccentText
         else -> TramaPalette.TextSecondary
     }
 

@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import com.poixtig.trama.ui.components.TramaEmblemLoader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -255,7 +255,7 @@ fun TramaApp(
             !coreReady -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = TramaPalette.PureWhite)
+                        TramaEmblemLoader(size = 52.dp)
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(text = "正在启动红果核心...", fontSize = 14.sp, color = TramaPalette.TextSecondary)
                     }

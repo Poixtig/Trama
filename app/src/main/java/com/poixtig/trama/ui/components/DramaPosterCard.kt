@@ -156,7 +156,11 @@ fun DramaPosterCard(
                 .background(TramaPalette.SurfaceCard)
                 .border(
                     width = if (focused) 2.5.dp else 1.dp,
-                    brush = Brush.verticalGradient(listOf(rimTop, rimBottom)),
+                    brush = if (focused) {
+                        Brush.verticalGradient(listOf(TramaPalette.AccentLight, TramaPalette.Accent))
+                    } else {
+                        Brush.verticalGradient(listOf(rimTop, rimBottom))
+                    },
                     shape = cardShape
                 )
         ) {
@@ -196,14 +200,14 @@ fun DramaPosterCard(
                         .padding(8.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .background(Color(0xB8111116))
-                        .border(0.75.dp, Color(0x38FFFFFF), RoundedCornerShape(9.dp))
+                        .border(0.75.dp, TramaPalette.AccentBorder, RoundedCornerShape(9.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = chip,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TramaPalette.PureWhite
+                        fontWeight = FontWeight.SemiBold,
+                        color = TramaPalette.AccentText
                     )
                 }
             }

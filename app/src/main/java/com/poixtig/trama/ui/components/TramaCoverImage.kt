@@ -152,11 +152,13 @@ fun TramaCoverImage(
     }
 
     Box(
-        modifier = modifier.background(
-            Brush.verticalGradient(
-                listOf(Color(0xFF1D1D24), Color(0xFF131318), Color(0xFF0E0E13))
+        modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF1D1D24), Color(0xFF131318), Color(0xFF0E0E13))
+                )
             )
-        ),
+            .tramaOrangeShimmer(enabled = !imageLoaded && !exhausted),
         contentAlignment = Alignment.Center
     ) {
         if (imageRequest != null) {

@@ -56,6 +56,7 @@ data class PlaybackUiState(
     val videoHeight: Int = 0,
     val errorMessage: String? = null,
     val showSeekHud: Boolean = false,
+    val seekDeltaLabel: String = "",
     val showMenuDock: Boolean = false,
     val activeSubPanel: String = "", // "", "quality", "speed", "aspect"
     val showEpisodeDrawer: Boolean = false,
@@ -132,8 +133,13 @@ class PlaybackController(
     private var toastHideJob: Job? = null
 
     private var lastSwitchElapsedMs = 0L
+    private var lastSeekElapsedMs = 0L
+    private var lastSeekDirection = 0
+    private var consecutiveSeekTaps = 0
     private var savedResumeApplied = false
     private var isInBackground = false
+    private var backgroundResumePositionMs = -1L
+    private var needsRebindAfterBackground = false
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -261,6 +267,11 @@ class PlaybackController(
         override fun onPlayerError(error: PlaybackException) {
             bufferingDebounceJob?.cancel()
             _state.update { it.copy(showBufferingIndicator = false) }
+            if (isInBackground) {
+                needsRebindAfterBackground = true
+                TramaDiagnostics.info("PLAYER", "后台期间已拦截解码/表面异常 (${error.errorCodeName})，回到前台后自动恢复")
+                return
+            }
             TramaDiagnostics.error("PLAYER", "ExoPlayer 播放异常 (${error.errorCodeName})", error)
             handlePlaybackError(error.message ?: "视频解码或网络异常")
         }
@@ -274,21 +285,41 @@ class PlaybackController(
     }
 
     fun onBackgrounded() {
+        if (isInBackground) return
         isInBackground = true
         seekHudHideJob?.cancel()
         menuAutoHideJob?.cancel()
         bufferingDebounceJob?.cancel()
+        backgroundResumePositionMs = player.currentPosition.coerceAtLeast(0L)
         if (player.isPlaying || player.playWhenReady) {
             player.playWhenReady = false
             player.pause()
         }
+        // Detach video surface cleanly to avoid OMX.MS.HEVC.Decoder Error 0x80001013 on TV Surface teardown
+        runCatching { player.clearVideoSurface() }
         persistCurrentProgress(forceFinished = false)
         _state.update { it.copy(isPlaying = false, showBufferingIndicator = false) }
         TramaDiagnostics.info("PLAYER", "应用切入后台，已自动暂停播放")
     }
 
+    @OptIn(UnstableApi::class)
     fun onForegrounded() {
+        if (!isInBackground) return
         isInBackground = false
+        val plan = activePlan
+        val ep = _state.value.currentEpisode
+        if (needsRebindAfterBackground && plan != null && ep != null) {
+            needsRebindAfterBackground = false
+            val resumePos = backgroundResumePositionMs.coerceAtLeast(0L)
+            startPlan(
+                plan = plan,
+                episode = ep,
+                index = _state.value.currentIndex,
+                applyResume = false,
+                explicitSeekMs = resumePos,
+                autoPlayOverride = false
+            )
+        }
         val st = _state.value
         if (!player.isPlaying && activePlan != null && !st.isLoading && st.errorMessage == null) {
             _state.update { it.copy(showMenuDock = true, showSeekHud = false) }
@@ -310,7 +341,24 @@ class PlaybackController(
     fun seekBy(deltaMs: Long) {
         val duration = player.duration.coerceAtLeast(0L)
         if (duration <= 0L) return
-        val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
+        val now = SystemClock.elapsedRealtime()
+        val dir = if (deltaMs >= 0L) 1 else -1
+        if (dir == lastSeekDirection && now - lastSeekElapsedMs < 900L) {
+            consecutiveSeekTaps = (consecutiveSeekTaps + 1).coerceAtMost(6)
+        } else {
+            consecutiveSeekTaps = 1
+        }
+        lastSeekDirection = dir
+        lastSeekElapsedMs = now
+
+        val baseStep = kotlin.math.abs(deltaMs)
+        val effectiveStep = when {
+            consecutiveSeekTaps >= 5 -> baseStep * 3L // 15s
+            consecutiveSeekTaps >= 3 -> baseStep * 2L // 10s
+            else -> baseStep                          // 5s
+        }
+        val signedDelta = effectiveStep * dir
+        val target = (player.currentPosition + signedDelta).coerceIn(0L, duration)
         player.seekTo(target)
         _progress.update {
             it.copy(
@@ -319,6 +367,9 @@ class PlaybackController(
                 bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
             )
         }
+        val sec = (effectiveStep / 1000L).coerceAtLeast(1L)
+        val deltaText = if (dir > 0) "+${sec}s" else "-${sec}s"
+        _state.update { it.copy(seekDeltaLabel = deltaText) }
         if (!_state.value.showMenuDock) {
             showSeekHudTemporarily()
         }
@@ -441,11 +492,18 @@ class PlaybackController(
         }
         closeAllOverlays()
         showToast("正在切换备用线路...")
+        val resumePosMs = player.currentPosition.coerceAtLeast(0L)
         resolveJob?.cancel()
         resolveJob = scope.launch {
             try {
                 val nextPlan = repository.fallbackPlayback(current)
-                startPlan(nextPlan, episode, _state.value.currentIndex, applyResume = false)
+                startPlan(
+                    plan = nextPlan,
+                    episode = episode,
+                    index = _state.value.currentIndex,
+                    applyResume = false,
+                    explicitSeekMs = resumePosMs
+                )
                 showToast("已切换至线路 ${nextPlan.routeIndex + 1}/${nextPlan.routeCount}")
             } catch (err: Exception) {
                 TramaDiagnostics.error("PLAYER", "手动切换线路失败", err)
@@ -681,12 +739,17 @@ class PlaybackController(
         activePlan = plan
         val routeText = if (plan.routeCount > 1) "线路 ${plan.routeIndex + 1}/${plan.routeCount}" else ""
         TramaDiagnostics.info("PLAYER", "起播就绪 ($routeText · quality=${plan.quality} · avail=${plan.qualities} · local=${plan.local})")
+        val mergedQualities = if (_state.value.currentIndex == index && _state.value.availableQualities.isNotEmpty()) {
+            (_state.value.availableQualities + plan.qualities).distinct().sortedDescending()
+        } else {
+            plan.qualities
+        }
         _state.update {
             it.copy(
                 routeLabel = routeText,
                 hasAlternativeRoute = plan.hasAlternative,
                 currentQuality = plan.quality,
-                availableQualities = plan.qualities,
+                availableQualities = mergedQualities,
                 preloadedNext = false,
                 errorMessage = null
             )
@@ -715,10 +778,17 @@ class PlaybackController(
             resolveJob?.cancel()
             TramaDiagnostics.warn("PLAYER", "尝试自动切换备用线路 (当前 ${current.routeIndex + 1}/${current.routeCount})")
             showToast("当前线路异常，正在切换备用线路...")
+            val resumePosMs = player.currentPosition.coerceAtLeast(0L)
             resolveJob = scope.launch {
                 try {
                     val nextPlan = repository.fallbackPlayback(current)
-                    startPlan(nextPlan, episode, _state.value.currentIndex, applyResume = false)
+                    startPlan(
+                        plan = nextPlan,
+                        episode = episode,
+                        index = _state.value.currentIndex,
+                        applyResume = false,
+                        explicitSeekMs = resumePosMs
+                    )
                 } catch (err: Exception) {
                     TramaDiagnostics.error("PLAYER", "备用线路切换失败", err)
                     _state.update {

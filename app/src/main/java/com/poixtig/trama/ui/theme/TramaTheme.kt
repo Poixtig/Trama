@@ -28,14 +28,24 @@ object TramaPalette {
     val PureWhite = Color(0xFFF0F0F5)
     val PureBlack = Color(0xFF0B0B0E)
     val Danger = Color(0xFFF59E0B)
+
+    // Unified A5-2 Vibrant Tangerine brand accents (restrained cinema-obsidian usage)
+    val Accent = Color(0xFFFF6A00)
+    val AccentLight = Color(0xFFFF9E2C)
+    val AccentDeep = Color(0xFFEA580C)
+    val AccentSoft = Color(0x2BFF6A00)
+    val AccentBorder = Color(0x7AFF9E2C)
+    val AccentText = Color(0xFFFFD2A6)
 }
 
 val LocalReduceTransparency = staticCompositionLocalOf { false }
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
 private val TramaColorScheme = darkColorScheme(
-    primary = TramaPalette.PureWhite,
-    onPrimary = TramaPalette.PureBlack,
+    primary = TramaPalette.Accent,
+    onPrimary = TramaPalette.PureWhite,
+    secondary = TramaPalette.AccentLight,
+    onSecondary = TramaPalette.PureBlack,
     background = TramaPalette.ObsidianBg,
     onBackground = TramaPalette.TextPrimary,
     surface = TramaPalette.SurfaceCard,

@@ -1,7 +1,7 @@
 {
-  "versionCode": 18,
-  "versionName": "1.0.17",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.17/Trama-v1.0.17-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.17/Trama-v1.0.17-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.17（新增画质显示与实时切换）：\n1. 播放页底部播控坞新增「画质」入口与向上二级清晰度面板，支持「自动最高」及当前剧集全部可用档位（如 1080P / 720P / 540P），切换时保留当前播放进度并自动以新画质预载下一集；\n2. 播控坞信息栏、切集提示胶囊及清晰度面板实时显示当前生效画质与实际分辨率（兼容竖屏短剧短边识别），彻底告别盲播；\n3. 设置页新增「默认播放画质」全局偏好项。"
+  "versionCode": 19,
+  "versionName": "1.0.18",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.18/Trama-v1.0.18-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.18/Trama-v1.0.18-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.18（活力亮橙新图标与全站统一配色 + 品牌加载动效 + 交互打磨 + 真机日志底层优化）：\n1. 全新 A5-2 活力亮橙图标体系：横版 TV Banner 彻底去除文字，同步更新全套方形与圆形桌面图标；\n2. 全站前端配色统一与品牌动效：黑曜石暗色底统一接入活力亮橙点缀（侧边栏品牌标识与选中态、海报焦点边框、橙色渐变播放进度条），新增双叠短剧卡呼吸加载动效、角落三点波浪缓冲与首页/片库暖橙骨架流光屏；\n3. 播放交互打磨：左右键连按支持 5s→10s→15s 自适应加速快进并显示步长提示；底坞按上键直开二级面板；选集抽屉自动滚定位至当前集；\n4. 基于 v1.0.17 真机诊断日志修复：切后台主动解绑 Surface 并拦截 OMX.MS.HEVC.Decoder 0x80001013 报错、开启 ExoPlayer 解码器自动回退、线路超时回退保留播放进度与完整画质列表、放宽本地回环流超时至 30s。"
 }
