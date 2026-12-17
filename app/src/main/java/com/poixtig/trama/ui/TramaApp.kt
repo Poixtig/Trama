@@ -101,6 +101,7 @@ fun TramaApp(
     val reduceMotion = LocalReduceMotion.current
     val appSettings by container.libraryStore.settings.collectAsState()
     var activeTab by rememberSaveable { mutableStateOf(NavTab.HOME) }
+    var savedPlayingDramaId by rememberSaveable { mutableStateOf("") }
     var route by remember { mutableStateOf<TramaRoute>(TramaRoute.Main) }
     var lastDetail by remember { mutableStateOf<TramaRoute.Detail?>(null) }
     var lastPlayer by remember { mutableStateOf<TramaRoute.Player?>(null) }
@@ -113,6 +114,10 @@ fun TramaApp(
     var quickResumeMessage by remember { mutableStateOf<String?>(null) }
     var quickResumeJob by remember { mutableStateOf<Job?>(null) }
     var isMainFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(route) {
+        savedPlayingDramaId = (route as? TramaRoute.Player)?.drama?.id.orEmpty()
+    }
 
     // Hoisted search state survives Detail/Player navigation roundtrips
     val searchUiState = remember { SearchUiState() }
@@ -132,14 +137,17 @@ fun TramaApp(
     LaunchedEffect(initAttempt) {
         initError = null
         coreReady = false
+        val t0 = android.os.SystemClock.elapsedRealtime()
         runCatching {
             container.dramaRepository.initialize(
                 dataDirPath = container.coreDataDir(),
                 bundledUpstreamJson = container.readBundledUpstreamConfig()
             )
         }.onSuccess {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - t0
+            TramaDiagnostics.recordCoreInit(elapsed)
             coreReady = true
-            TramaDiagnostics.info("APP", "红果核心初始化完成，进入主页")
+            TramaDiagnostics.info("APP", "红果核心初始化完成 (${elapsed}ms)，进入主页")
         }.onFailure { err ->
             TramaDiagnostics.error("APP", "红果核心初始化失败", err)
             initError = err.message ?: "红果原生核心初始化失败"
@@ -231,6 +239,17 @@ fun TramaApp(
                     quickResumeMessage = null
                     openDrama(progress.drama)
                 }
+        }
+    }
+
+    LaunchedEffect(coreReady) {
+        if (!coreReady || savedPlayingDramaId.isEmpty() || route !is TramaRoute.Main) return@LaunchedEffect
+        val recoverId = savedPlayingDramaId
+        savedPlayingDramaId = ""
+        val prog = container.libraryStore.getProgress(recoverId)
+        if (prog != null) {
+            TramaDiagnostics.info("APP", "进程恢复：自动续播《${prog.drama.title}》第 ${prog.episodeNumber} 集")
+            quickResumeDrama(prog)
         }
     }
 

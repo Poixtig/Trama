@@ -15,9 +15,15 @@ import (
 
 const dnsAlternateSubnet = "8.8.8.0/24"
 
+const (
+	dnsMaxCacheEntries = 256
+	dnsStaleWindow     = 30 * time.Minute
+)
+
 type dnsCacheEntry struct {
-	addresses []string
-	expires   time.Time
+	addresses  []string
+	expires    time.Time
+	staleUntil time.Time
 }
 
 type dnsResolver struct {
@@ -67,7 +73,24 @@ func (resolver *dnsResolver) lookupEntry(ctx context.Context, host, subnet strin
 	entry, err := resolver.query(ctx, host, subnet)
 	resolver.mu.Lock()
 	if err == nil {
+		if len(resolver.cache) >= dnsMaxCacheEntries {
+			now := time.Now()
+			for k, v := range resolver.cache {
+				if now.After(v.staleUntil) {
+					delete(resolver.cache, k)
+				}
+			}
+			if len(resolver.cache) >= dnsMaxCacheEntries {
+				for k := range resolver.cache {
+					delete(resolver.cache, k)
+					break
+				}
+			}
+		}
 		resolver.cache[cacheKey] = entry
+	} else if stale, found := resolver.cache[cacheKey]; found && len(stale.addresses) > 0 && time.Now().Before(stale.staleUntil) {
+		entry = stale
+		err = nil
 	}
 	close(resolver.inFlight[cacheKey])
 	delete(resolver.inFlight, cacheKey)
@@ -143,7 +166,9 @@ func (resolver *dnsResolver) query(ctx context.Context, host, subnet string) (dn
 		if ttl < 1 {
 			ttl = 1
 		}
-		entry.expires = time.Now().Add(time.Duration(ttl) * time.Second)
+		now := time.Now()
+		entry.expires = now.Add(time.Duration(ttl) * time.Second)
+		entry.staleUntil = now.Add(dnsStaleWindow)
 		return entry, nil
 	}
 	return dnsCacheEntry{}, lastErr

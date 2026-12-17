@@ -60,6 +60,7 @@ class JniNativeGateway(
                         val isBenignCancel = error.contains("context canceled", ignoreCase = true)
                         val isDeadline = error.contains("deadline exceeded", ignoreCase = true)
                         if (!isBenignCancel) {
+                            TramaDiagnostics.recordApiResult(ok = false, timeout = isDeadline, errorText = "$code $error")
                             TramaDiagnostics.warn("CORE", "action=$action 失败 (${elapsedMs}ms): $error (code=$code)")
                         }
                         if (isDeadline) {
@@ -67,6 +68,7 @@ class JniNativeGateway(
                         }
                         throw CoreException(error, code)
                     }
+                    TramaDiagnostics.recordApiResult(ok = true)
                     if (action in LOGGED_ACTIONS) {
                         TramaDiagnostics.info("CORE", "action=$action 成功 (${elapsedMs}ms)")
                     }
@@ -75,6 +77,7 @@ class JniNativeGateway(
             }
         } catch (timeout: TimeoutCancellationException) {
             val elapsedMs = SystemClock.elapsedRealtime() - startMs
+            TramaDiagnostics.recordApiResult(ok = false, timeout = true, errorText = "timeout")
             TramaDiagnostics.warn("CORE", "action=$action 超时 (${elapsedMs}ms / 上限 ${effectiveTimeoutMs}ms)")
             throw CoreException("红果站源响应超时，请重试")
         }

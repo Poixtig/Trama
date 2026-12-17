@@ -13,6 +13,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 enum class LogLevel(val badge: String) {
     INFO("INFO"),
@@ -66,6 +67,26 @@ object TramaDiagnostics {
 
     @Volatile
     private var initialized = false
+
+    private val coreInitMs = AtomicLong(0L)
+    private val apiTotal = AtomicLong(0L)
+    private val apiFailures = AtomicLong(0L)
+    private val apiTimeouts = AtomicLong(0L)
+    private val http403Count = AtomicLong(0L)
+    private val http429Count = AtomicLong(0L)
+    private val decodeFallbackCount = AtomicLong(0L)
+
+    fun recordCoreInit(durationMs: Long) { coreInitMs.set(durationMs.coerceAtLeast(0L)) }
+    fun recordApiResult(ok: Boolean, timeout: Boolean = false, errorText: String = "") {
+        apiTotal.incrementAndGet()
+        if (!ok) {
+            apiFailures.incrementAndGet()
+            if (timeout) apiTimeouts.incrementAndGet()
+            if (errorText.contains("403")) http403Count.incrementAndGet()
+            if (errorText.contains("429")) http429Count.incrementAndGet()
+        }
+    }
+    fun recordDecodeFallback() { decodeFallbackCount.incrementAndGet() }
 
     fun install(context: Context) {
         if (initialized) return
@@ -142,7 +163,11 @@ object TramaDiagnostics {
             appendLine("支持 ABI: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
             appendLine("Dalvik 堆: ${usedMb} MB / ${maxMb} MB")
             appendLine("日志文件: ${logFilePath()}")
+            val totalReq = apiTotal.get()
+            val failReq = apiFailures.get()
+            val errRate = if (totalReq > 0L) String.format(Locale.US, "%.1f%%", failReq * 100.0 / totalReq) else "0.0%"
             appendLine("记录统计: 总计 ${snapshot.size} 条 | CRASH=${crashes.size} | ERROR=$errors | WARN=$warns | INFO=$infos")
+            appendLine("关键指标: 核心初始化=${coreInitMs.get()}ms | 接口=${totalReq}次 (失败=$failReq / 错误率=$errRate / 超时=${apiTimeouts.get()}) | 403=${http403Count.get()} | 429=${http429Count.get()} | 解码回退=${decodeFallbackCount.get()}")
             appendLine()
 
             appendLine("-------------------- [1. 崩溃报告 (${crashes.size})] --------------------")

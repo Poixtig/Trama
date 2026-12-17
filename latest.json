@@ -1,7 +1,7 @@
 {
-  "versionCode": 25,
-  "versionName": "1.0.24",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.24/Trama-v1.0.24-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.24/Trama-v1.0.24-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.24（审计清单全量闭环收官版）：\n1. 分类/榜单/首页全量单飞与 240 条内存封顶：快速切换分类或榜单时自动取消旧请求并过滤取消异常，防止 1GB 老盒子长时深翻堆内存膨胀；首页加载失败自动将焦点落到「重新加载」按钮；\n2. 本地收藏/历史/设置原子同步锁：修复主线程与后台播放心跳并发写入时的状态覆盖隐患；\n3. 电视配置变更与进程恢复保护：补齐 uiMode/density/fontScale 配置变更免重建，并通过 rememberSaveable 保留当前页签状态。"
+  "versionCode": 26,
+  "versionName": "1.0.25",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.25/Trama-v1.0.25-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.25/Trama-v1.0.25-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.25（四大维度审计全部收官）：\n1. 进程强杀自动续播恢复：通过 rememberSaveable 保存当前播放剧目锚点，低内存杀后台恢复后自动续播上次集数；\n2. 关键链路量化监控指标：诊断包顶部新增核心初始化耗时、接口调用/失败/错误率/超时、403/429 与解码回退次数汇总；\n3. 蓝牙/老遥控器媒体专键补齐：支持 KEYCODE_MEDIA_PREVIOUS / KEYCODE_MEDIA_NEXT 上下集切换；\n4. Go DoH DNS 弱网 stale 兜底与 256 条缓存上限：瞬时 DNS 抖动自动复用 30 分钟内有效解析记录。"
 }

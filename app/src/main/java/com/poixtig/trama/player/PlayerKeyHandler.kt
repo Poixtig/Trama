@@ -93,12 +93,12 @@ class PlayerKeyHandler(
         // Full-screen playback controls
         if (event.type == KeyEventType.KeyDown) {
             return when {
-                code == AndroidKeyEvent.KEYCODE_DPAD_UP || code == AndroidKeyEvent.KEYCODE_CHANNEL_UP -> {
+                code == AndroidKeyEvent.KEYCODE_DPAD_UP || code == AndroidKeyEvent.KEYCODE_CHANNEL_UP || code == AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                     controller.switchEpisodeDelta(-1)
                     true
                 }
 
-                code == AndroidKeyEvent.KEYCODE_DPAD_DOWN || code == AndroidKeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                code == AndroidKeyEvent.KEYCODE_DPAD_DOWN || code == AndroidKeyEvent.KEYCODE_CHANNEL_DOWN || code == AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> {
                     controller.switchEpisodeDelta(+1)
                     true
                 }

@@ -803,6 +803,9 @@ class PlaybackController(
     }
 
     private fun handlePlaybackError(reason: String) {
+        if (reason.contains("解码") || reason.contains("DECOD", ignoreCase = true) || reason.contains("OMX", ignoreCase = true)) {
+            TramaDiagnostics.recordDecodeFallback()
+        }
         val current = activePlan
         val episode = _state.value.currentEpisode
         if (current != null && current.hasAlternative && episode != null && autoFallbackCount < MAX_AUTO_FALLBACKS) {
