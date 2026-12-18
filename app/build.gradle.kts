@@ -14,8 +14,8 @@ android {
         applicationId = "com.poixtig.trama"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.0.25"
+        versionCode = 27
+        versionName = "1.0.26"
 
         ndk {
             abiFilters += listOf("armeabi-v7a")

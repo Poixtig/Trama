@@ -49,10 +49,12 @@ object TramaCoverCache {
     @Synchronized
     fun get(dramaId: String): String? {
         if (dramaId.isBlank()) return null
-        val path = map[dramaId] ?: return null
-        if (File(path).exists()) return path
-        map.remove(dramaId)
-        return null
+        return map[dramaId]
+    }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
     }
 
     @Synchronized
@@ -66,20 +68,24 @@ object TramaCoverCache {
         repository: DramaRepository
     ): String? {
         get(drama.id)?.let { return it }
+        val first = resolveSemaphore.withPermit {
+            get(drama.id)?.let { return@withPermit it }
+            runCatching { repository.resolveCoverPath(drama, force = false) }.getOrNull()
+        }
+        if (!first.isNullOrBlank() && File(first).exists()) {
+            put(drama.id, first)
+            return first
+        }
+        delay(280L)
         return resolveSemaphore.withPermit {
             get(drama.id)?.let { return@withPermit it }
-            val first = runCatching { repository.resolveCoverPath(drama, force = false) }.getOrNull()
-            if (!first.isNullOrBlank() && File(first).exists()) {
-                put(drama.id, first)
-                return@withPermit first
-            }
-            delay(280L)
             val second = runCatching { repository.resolveCoverPath(drama, force = true) }.getOrNull()
             if (!second.isNullOrBlank() && File(second).exists()) {
                 put(drama.id, second)
-                return@withPermit second
+                second
+            } else {
+                null
             }
-            null
         }
     }
 }

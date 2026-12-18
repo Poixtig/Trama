@@ -2,7 +2,6 @@ package com.poixtig.trama.ui.components
 
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.SoundEffectConstants
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -51,6 +50,17 @@ import com.poixtig.trama.ui.theme.TramaPalette
  * 9:16 short-drama poster card backed by unified TramaCoverImage (LRU cache + throttled Go HEIC
  * fallback), crisp rim highlight, deterministic left-bridge focus hook, and native TV sound feedback.
  */
+private val FOCUS_RIM_BRUSH = Brush.verticalGradient(listOf(TramaPalette.AccentLight, TramaPalette.Accent))
+private val UNFOCUSED_RIM_BRUSH = Brush.verticalGradient(listOf(Color(0x45FFFFFF), Color(0x16FFFFFF)))
+private val POSTER_VIGNETTE_BRUSH = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0.0f to Color(0x18FFFFFF),
+        0.25f to Color.Transparent,
+        0.72f to Color.Transparent,
+        1.0f to Color(0xCC09090B)
+    )
+)
+
 @Composable
 fun DramaPosterCard(
     drama: Drama,
@@ -72,16 +82,7 @@ fun DramaPosterCard(
         animationSpec = tween(if (reduceMotion) 60 else 140),
         label = "poster_scale"
     )
-    val rimTop by animateColorAsState(
-        targetValue = if (focused) TramaPalette.PureWhite else Color(0x45FFFFFF),
-        animationSpec = tween(if (reduceMotion) 60 else 140),
-        label = "poster_rim_top"
-    )
-    val rimBottom by animateColorAsState(
-        targetValue = if (focused) Color(0xCCFFFFFF) else Color(0x16FFFFFF),
-        animationSpec = tween(if (reduceMotion) 60 else 140),
-        label = "poster_rim_bottom"
-    )
+
 
     var longPressTriggered by remember(drama.id) { mutableStateOf(false) }
 
@@ -156,11 +157,7 @@ fun DramaPosterCard(
                 .background(TramaPalette.SurfaceCard)
                 .border(
                     width = if (focused) 2.5.dp else 1.dp,
-                    brush = if (focused) {
-                        Brush.verticalGradient(listOf(TramaPalette.AccentLight, TramaPalette.Accent))
-                    } else {
-                        Brush.verticalGradient(listOf(rimTop, rimBottom))
-                    },
+                    brush = if (focused) FOCUS_RIM_BRUSH else UNFOCUSED_RIM_BRUSH,
                     shape = cardShape
                 )
         ) {
@@ -176,16 +173,7 @@ fun DramaPosterCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color(0x18FFFFFF),
-                                0.25f to Color.Transparent,
-                                0.72f to Color.Transparent,
-                                1.0f to Color(0xCC09090B)
-                            )
-                        )
-                    )
+                    .background(POSTER_VIGNETTE_BRUSH)
             )
 
             val chip = badgeText ?: when {

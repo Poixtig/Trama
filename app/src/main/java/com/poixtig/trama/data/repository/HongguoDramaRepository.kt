@@ -13,6 +13,7 @@ import com.poixtig.trama.domain.model.RankedDrama
 import com.poixtig.trama.domain.model.RankingBoard
 import com.poixtig.trama.domain.model.RankingPage
 import com.poixtig.trama.domain.repository.DramaRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -204,7 +205,7 @@ class HongguoDramaRepository(
         if (!forceRefresh) {
             detailCache.getFresh(drama.id)?.let { cached ->
                 val parsed = parseDramaDetail(cached)
-                if (parsed.episodes.size > 3) {
+                if (parsed.episodes.isNotEmpty()) {
                     return parsed
                 }
             }
@@ -217,11 +218,12 @@ class HongguoDramaRepository(
                 }
             )
             val parsed = parseDramaDetail(raw)
-            if (parsed.episodes.size > 3) {
+            if (parsed.episodes.isNotEmpty()) {
                 detailCache.put(drama.id, raw)
             }
             parsed
         } catch (err: Exception) {
+            if (err is CancellationException) throw err
             val fallback = detailCache.getStaleFallback(drama.id)
             if (fallback != null) parseDramaDetail(fallback) else throw err
         }

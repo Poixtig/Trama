@@ -76,6 +76,7 @@ class TramaApplication : Application(), ImageLoaderFactory {
 
     private fun trimRuntimeCaches(reason: String) {
         runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+        runCatching { com.poixtig.trama.ui.components.TramaCoverCache.clear() }
         runCatching { container.trimMemory() }
         TramaDiagnostics.info("MEM", "触发低内存保护 ($reason)，已释放海报与详情内存缓存")
     }

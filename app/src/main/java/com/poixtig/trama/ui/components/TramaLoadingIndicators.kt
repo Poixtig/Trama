@@ -134,16 +134,21 @@ fun TramaWaveDotsLoader(
     spacing: Dp = 5.dp
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val transition = rememberInfiniteTransition(label = "trama_wave_dots")
-    val progress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "trama_wave_phase"
-    )
+    val progress = if (reduceMotion) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "trama_wave_dots")
+        val anim by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1050, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "trama_wave_phase"
+        )
+        anim
+    }
 
     Row(
         modifier = modifier,
@@ -182,27 +187,19 @@ fun Modifier.tramaOrangeShimmer(enabled: Boolean = true): Modifier = composed {
     if (!enabled || reduceMotion) return@composed this
 
     val transition = rememberInfiniteTransition(label = "trama_orange_shimmer")
-    val offset by transition.animateFloat(
-        initialValue = -320f,
-        targetValue = 680f,
+    val pulse by transition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "trama_shimmer_x"
+        label = "trama_shimmer_alpha"
     )
 
-    this.background(
-        Brush.linearGradient(
-            colors = listOf(
-                Color.Transparent,
-                Color(0x1FFF9E2C),
-                Color.Transparent
-            ),
-            start = Offset(offset, 0f),
-            end = Offset(offset + 220f, 220f)
-        )
-    )
+    this
+        .graphicsLayer { alpha = pulse }
+        .background(Color(0x12FF9E2C))
 }
 
 /**

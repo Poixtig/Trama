@@ -85,7 +85,7 @@ func (stream *nativeStreamServer) nativeOpen(media providerMedia) (string, strin
 			delete(stream.sessions, id)
 		}
 	}
-	if len(stream.sessions) >= 3 {
+	if len(stream.sessions) >= 4 {
 		oldest := ""
 		for id, old := range stream.sessions {
 			if oldest == "" || old.lastUsed.Before(stream.sessions[oldest].lastUsed) {
@@ -377,7 +377,7 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			return
 		}
 
-		rawBytes, readErr := io.ReadAll(io.LimitReader(fullResp.Body, 256<<20))
+		rawBytes, readErr := io.ReadAll(io.LimitReader(fullResp.Body, 64<<20))
 		fullResp.Body.Close()
 		if readErr != nil || len(rawBytes) == 0 {
 			session.cencMu.Unlock()
@@ -390,12 +390,14 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			http.Error(writer, "媒体解密失败", http.StatusBadGateway)
 			return
 		}
-		asset.data = decryptedBytes
-		asset.total = int64(len(decryptedBytes))
-		asset.contentType = "video/mp4"
-		session.mu.Lock()
-		session.assets[parts[1]] = asset
-		session.mu.Unlock()
+		if len(decryptedBytes) <= 48<<20 {
+			asset.data = decryptedBytes
+			asset.total = int64(len(decryptedBytes))
+			asset.contentType = "video/mp4"
+			session.mu.Lock()
+			session.assets[parts[1]] = asset
+			session.mu.Unlock()
+		}
 		session.cencMu.Unlock()
 		writer.Header().Set("Content-Type", asset.contentType)
 		http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(asset.data))

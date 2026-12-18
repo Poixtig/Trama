@@ -29,6 +29,16 @@ import androidx.compose.ui.unit.dp
  * Never apply to content cards/lists. Automatically degrades to an opaque matte surface when
  * Reduce Transparency is enabled.
  */
+private val LIQUID_FILL_ELEVATED = Brush.linearGradient(
+    colors = listOf(Color(0xDE22222B), Color(0xD4121218), Color(0xDE191920))
+)
+private val LIQUID_FILL_DEFAULT = Brush.linearGradient(
+    colors = listOf(Color(0xD01A1A21), Color(0xC4101015), Color(0xCC15151B))
+)
+private val LIQUID_RIM_BRUSH = Brush.verticalGradient(
+    colors = listOf(Color(0x52FFFFFF), Color(0x1EFFFFFF), Color(0x14FFFFFF))
+)
+
 fun Modifier.tramaLiquidGlassPanel(
     shape: Shape = RoundedCornerShape(20.dp),
     borderWidth: Dp = 1.dp,
@@ -41,20 +51,10 @@ fun Modifier.tramaLiquidGlassPanel(
             .background(if (elevated) Color(0xFF1B1B22) else TramaPalette.SolidPanel)
             .border(borderWidth, Color(0x38FFFFFF), shape)
     } else {
-        val fillBrush = Brush.linearGradient(
-            colors = if (elevated) {
-                listOf(Color(0xDE22222B), Color(0xD4121218), Color(0xDE191920))
-            } else {
-                listOf(Color(0xD01A1A21), Color(0xC4101015), Color(0xCC15151B))
-            }
-        )
-        val rimBrush = Brush.verticalGradient(
-            colors = listOf(Color(0x52FFFFFF), Color(0x1EFFFFFF), Color(0x14FFFFFF))
-        )
         this
             .clip(shape)
-            .background(fillBrush)
-            .border(borderWidth, rimBrush, shape)
+            .background(if (elevated) LIQUID_FILL_ELEVATED else LIQUID_FILL_DEFAULT)
+            .border(borderWidth, LIQUID_RIM_BRUSH, shape)
     }
 }
 

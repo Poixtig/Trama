@@ -213,7 +213,7 @@ fun PlayerScreen(
             .onPreviewKeyEvent { keyHandler.onKeyEvent(it) }
     ) {
         // Low-RAM (120x213) ambient poster backdrop + cinematic dark vignette
-        if (settings.ambientBackdrop && drama.cover.isNotBlank()) {
+        if (settings.ambientBackdrop && drama.cover.isNotBlank() && (state.isLoading || state.errorMessage != null || !state.isPlaying)) {
             val ambientReq = remember(drama.cover) {
                 ImageRequest.Builder(context)
                     .data(drama.cover)

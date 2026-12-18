@@ -58,6 +58,7 @@ class DetailCache(
         runCatching { if (diskFile.exists()) diskFile.delete() }
     }
 
+    @Synchronized
     private fun readFromDisk(dramaId: String): Entry? {
         return runCatching {
             if (!diskFile.exists()) return null
@@ -96,7 +97,12 @@ class DetailCache(
                 .sortedByDescending { it.third }
                 .take(MAX_ENTRIES)
                 .associate { it.first to it.second }
-            diskFile.writeText(JsonObject(fresh).toString())
+            val tmpFile = File(cacheDir, "${diskFile.name}.tmp")
+            tmpFile.writeText(JsonObject(fresh).toString())
+            if (!tmpFile.renameTo(diskFile)) {
+                tmpFile.copyTo(diskFile, overwrite = true)
+                tmpFile.delete()
+            }
         }
     }
 
