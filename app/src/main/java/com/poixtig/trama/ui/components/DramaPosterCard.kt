@@ -63,7 +63,7 @@ private val POSTER_VIGNETTE_BRUSH = Brush.verticalGradient(
         1.0f to Color(0xD80B0D12)
     )
 )
-private val TITLE_NOISE_REGEX = Regex("[（(\[【][^）)\]】]*(全集|完结|热播|免费|高清|独播|新剧|大结局)[^）)\]】]*[）)\]】]")
+private val TITLE_NOISE_REGEX = Regex("""[（(\[【][^）)\]】]*(全集|完结|热播|免费|高清|独播|新剧|大结局)[^）)\]】]*[）)\]】]""")
 
 fun cleanDramaTitle(raw: String): String {
     val cleaned = raw.replace(TITLE_NOISE_REGEX, "").trim()
