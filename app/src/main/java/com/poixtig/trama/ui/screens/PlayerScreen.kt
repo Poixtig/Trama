@@ -29,7 +29,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material3.Icon
 import com.poixtig.trama.ui.components.TramaEmblemLoader
 import com.poixtig.trama.ui.components.TramaWaveDotsLoader
 import androidx.compose.material3.MaterialTheme
@@ -311,14 +315,14 @@ fun PlayerScreen(
             }
         }
 
-        // Subtle 1.8s top-left episode pill on seamless switch
+        // Subtle 2s top-right episode pill on seamless switch (zero plot obstruction)
         AnimatedVisibility(
             visible = !state.episodeBanner.isNullOrBlank() && !state.showMenuDock && !state.showEpisodeDrawer,
             enter = fadeIn(tween(160)),
             exit = fadeOut(tween(240)),
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 36.dp, top = 28.dp)
+                .align(Alignment.TopEnd)
+                .padding(end = 48.dp, top = 36.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -356,7 +360,7 @@ fun PlayerScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "请使用方向键选择操作",
+                            text = if (state.hasAlternativeRoute) "按 OK 立即重试 · 按菜单键切换线路" else "按 OK 立即重试 · 返回键退出",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TramaPalette.TextSecondary
                         )
@@ -428,20 +432,29 @@ fun PlayerScreen(
         // 3.0x long-press boost capsule
         AnimatedVisibility(
             visible = state.isBoostSpeed,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 28.dp)
+                .padding(top = 34.dp)
         ) {
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(22.dp), elevated = true)
+                    .tramaLiquidGlassPanel(shape = RoundedCornerShape(999.dp), elevated = true)
+                    .border(1.dp, TramaPalette.AccentBorder, RoundedCornerShape(999.dp))
                     .padding(horizontal = 20.dp, vertical = 9.dp)
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.FastForward,
+                    contentDescription = null,
+                    tint = TramaPalette.AccentLight,
+                    modifier = Modifier.size(18.dp)
+                )
                 Text(
-                    text = "3.0x 快进中",
-                    color = TramaPalette.PureWhite,
+                    text = "3.0x 倍速快进",
+                    color = TramaPalette.TextPrimary,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp
                 )
@@ -524,7 +537,7 @@ fun PlayerScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(430.dp)
+                    .width(420.dp)
                     .fillMaxHeight()
                     .focusGroup()
                     .tramaLiquidGlassPanel(shape = RoundedCornerShape(24.dp), elevated = true)
@@ -552,7 +565,7 @@ fun PlayerScreen(
                     currentIndex = state.currentIndex,
                     watchedUpToIndex = state.currentIndex - 1,
                     columns = 5,
-                    pageSize = 30,
+                    pageSize = 25,
                     onSelectIndex = { controller.selectEpisode(it) },
                     firstItemFocusRequester = drawerFocusRequester,
                     modifier = Modifier.fillMaxSize()

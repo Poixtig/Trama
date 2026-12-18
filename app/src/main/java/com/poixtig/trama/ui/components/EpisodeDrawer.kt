@@ -51,7 +51,7 @@ fun EpisodeGroupedGrid(
     currentIndex: Int,
     watchedUpToIndex: Int = -1,
     columns: Int = 6,
-    pageSize: Int = 30,
+    pageSize: Int = 25,
     onSelectIndex: (Int) -> Unit,
     firstItemFocusRequester: FocusRequester? = null,
     leftExitFocusRequester: FocusRequester? = null,
@@ -147,7 +147,7 @@ fun EpisodeGroupedGrid(
 
                 Box(
                     modifier = Modifier
-                        .height(44.dp)
+                        .height(48.dp)
                         .then(if (localIdx == 0) Modifier.focusRequester(gridFirstFocus) else Modifier)
                         .then(
                             if (isFocusTarget && firstItemFocusRequester != null) {
@@ -190,7 +190,7 @@ fun EpisodeGroupedGrid(
                         Text(
                             text = "${episode.number}",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 15.sp,
+                                fontSize = 16.sp,
                                 fontWeight = if (isCurrent || focused == 1) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = when {

@@ -1,7 +1,7 @@
 {
-  "versionCode": 27,
-  "versionName": "1.0.26",
-  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.26/Trama-v1.0.26-armeabi-v7a.apk",
-  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.26/Trama-v1.0.26-armeabi-v7a.apk",
-  "changelog": "Trama v1.0.26（交叉复核：OOM 缺口修复 + 60fps 零分配渲染优化）：\n1. 修复 Go 非零 Range 解密分支 256MB 内存峰值与未封顶缓存隐患，流会话池扩至 4 个防止预加载误杀当前流；\n2. 修复详情仓库吞掉取消异常、DetailCache 并发读写无锁与非原子写入、短集数不缓存及 TramaCoverCache 漏接低内存清理；\n3. 封面主线程零 stat() I/O、重试退避释放信号量许可；\n4. 重构 shimmer 为共享 GPU alpha 脉冲并复用全局静态渐变 Brush，减弱动态效果时停止波浪点时钟，播放器播放中隐藏全屏背景过绘。"
+  "versionCode": 28,
+  "versionName": "1.0.27",
+  "apkUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.27/Trama-v1.0.27-armeabi-v7a.apk",
+  "downloadUrl": "https://github.com/Poixtig/Trama/releases/download/v1.0.27/Trama-v1.0.27-armeabi-v7a.apk",
+  "changelog": "Trama v1.0.27（全屋精装 Phase 1–4 全面落地）：\n1. 黑曜石 × tvOS Liquid Glass 设计系统：升级 Mini LED 防光晕 5 层深灰阶梯（#0B0D12/#141720/#1C202B/#CC161A24/#E6E9EF），统一 2:3 画廊框定海报卡、标题营销词清洗与 1.06x 柔光缩放；\n2. 首页与详情页精装：新增低显存顶部沉浸 Hero 剧场区与置顶「继续追剧」横排（带橘色进度细条，1 次 OK 直达续播），详情页升级为 5×5（25 集/组）疏朗矩阵；\n3. 播放页与选集侧栏精装：右上 2s 无打扰切集微胶囊、带 FastForward 图标的 3.0x 倍速橙边胶囊、错误卡直白操作指引、420dp 右侧伴生 25 集（48dp 大格子/16sp）选集抽屉。"
 }

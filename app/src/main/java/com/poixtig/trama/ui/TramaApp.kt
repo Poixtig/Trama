@@ -421,7 +421,9 @@ fun TramaApp(
                                     coreReady = coreReady,
                                     onOpenDrama = openDrama,
                                     firstFocusRequester = tabFocus,
-                                    leftExitFocusRequester = sidebarFocusRequester
+                                    leftExitFocusRequester = sidebarFocusRequester,
+                                    libraryStore = container.libraryStore,
+                                    onQuickResume = quickResumeDrama
                                 )
 
                                 NavTab.RANKING -> RankingScreen(

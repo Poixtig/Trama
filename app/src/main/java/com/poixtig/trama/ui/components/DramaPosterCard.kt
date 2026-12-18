@@ -2,6 +2,7 @@ package com.poixtig.trama.ui.components
 
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.SoundEffectConstants
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,28 +46,44 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.trama.domain.model.Drama
 import com.poixtig.trama.domain.repository.DramaRepository
 import com.poixtig.trama.ui.theme.LocalReduceMotion
+import com.poixtig.trama.ui.theme.TramaMotion
 import com.poixtig.trama.ui.theme.TramaPalette
 
-/**
- * 9:16 short-drama poster card backed by unified TramaCoverImage (LRU cache + throttled Go HEIC
- * fallback), crisp rim highlight, deterministic left-bridge focus hook, and native TV sound feedback.
- */
-private val FOCUS_RIM_BRUSH = Brush.verticalGradient(listOf(TramaPalette.AccentLight, TramaPalette.Accent))
-private val UNFOCUSED_RIM_BRUSH = Brush.verticalGradient(listOf(Color(0x45FFFFFF), Color(0x16FFFFFF)))
+private val FOCUS_RIM_BRUSH = Brush.verticalGradient(
+    listOf(TramaPalette.FocusWhite, TramaPalette.AccentLight, TramaPalette.Accent)
+)
+private val UNFOCUSED_RIM_BRUSH = Brush.verticalGradient(
+    listOf(Color(0x38FFFFFF), Color(0x14FFFFFF))
+)
 private val POSTER_VIGNETTE_BRUSH = Brush.verticalGradient(
     colorStops = arrayOf(
-        0.0f to Color(0x18FFFFFF),
-        0.25f to Color.Transparent,
-        0.72f to Color.Transparent,
-        1.0f to Color(0xCC09090B)
+        0.0f to Color(0x14FFFFFF),
+        0.18f to Color.Transparent,
+        0.62f to Color.Transparent,
+        1.0f to Color(0xD80B0D12)
     )
 )
+private val TITLE_NOISE_REGEX = Regex("[（(\[【][^）)\]】]*(全集|完结|热播|免费|高清|独播|新剧|大结局)[^）)\]】]*[）)\]】]")
 
+fun cleanDramaTitle(raw: String): String {
+    val cleaned = raw.replace(TITLE_NOISE_REGEX, "").trim()
+    return cleaned.ifBlank { raw.trim() }
+}
+
+/**
+ * Cinema-grade 2:3 short-drama poster card:
+ * - Tames loud Hongguo covers with gallery-framing top sheen + deep obsidian bottom vignette
+ * - Strips marketing fluff brackets from titles and keeps metadata restrained outside the frame
+ * - Zero-allocation static Brushes + GPU-only graphicsLayer focus scale (1.06x, 150ms)
+ * - Optional 3dp bottom tangerine progress bar for "Continue Watching" rows
+ */
 @Composable
 fun DramaPosterCard(
     drama: Drama,
     repository: DramaRepository,
     badgeText: String? = null,
+    subtitleOverride: String? = null,
+    progressRatio: Float? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     focusRequester: FocusRequester? = null,
@@ -78,12 +96,15 @@ fun DramaPosterCard(
     var focused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (focused && !reduceMotion) 1.045f else 1.0f,
-        animationSpec = tween(if (reduceMotion) 60 else 140),
+        targetValue = if (focused && !reduceMotion) 1.06f else 1.0f,
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) TramaMotion.FOCUS_REDUCED_MS else TramaMotion.FOCUS_MS,
+            easing = FastOutSlowInEasing
+        ),
         label = "poster_scale"
     )
 
-
+    val displayTitle = remember(drama.title) { cleanDramaTitle(drama.title) }
     var longPressTriggered by remember(drama.id) { mutableStateOf(false) }
 
     Column(
@@ -152,11 +173,11 @@ fun DramaPosterCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.68f)
+                .aspectRatio(2f / 3f)
                 .clip(cardShape)
                 .background(TramaPalette.SurfaceCard)
                 .border(
-                    width = if (focused) 2.5.dp else 1.dp,
+                    width = if (focused) 2.dp else 1.dp,
                     brush = if (focused) FOCUS_RIM_BRUSH else UNFOCUSED_RIM_BRUSH,
                     shape = cardShape
                 )
@@ -166,7 +187,7 @@ fun DramaPosterCard(
                 repository = repository,
                 widthPx = 260,
                 heightPx = 380,
-                contentDescription = drama.title,
+                contentDescription = displayTitle,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -177,25 +198,43 @@ fun DramaPosterCard(
             )
 
             val chip = badgeText ?: when {
+                focused && drama.episodes > 0 -> "${drama.episodes}集"
                 drama.episodes > 0 -> "${drama.episodes}集"
-                drama.category.isNotBlank() -> drama.category
                 else -> null
             }
-            if (!chip.isNullOrBlank()) {
+            if (!chip.isNullOrBlank() && (focused || badgeText != null)) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0xB8111116))
-                        .border(0.75.dp, TramaPalette.AccentBorder, RoundedCornerShape(9.dp))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xC810131A))
+                        .border(0.75.dp, if (focused) TramaPalette.AccentBorder else Color(0x28FFFFFF), RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = chip,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TramaPalette.AccentText
+                        color = if (focused) TramaPalette.AccentText else TramaPalette.TextPrimary
+                    )
+                }
+            }
+
+            if (progressRatio != null) {
+                val safeProgress = progressRatio.coerceIn(0.04f, 1f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color(0x55FFFFFF))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(safeProgress)
+                            .fillMaxHeight()
+                            .background(TramaPalette.Accent)
                     )
                 }
             }
@@ -204,23 +243,25 @@ fun DramaPosterCard(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = drama.title,
+            text = displayTitle,
             style = MaterialTheme.typography.titleMedium.copy(
                 fontSize = 15.sp,
+                lineHeight = 20.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = if (focused) TramaPalette.PureWhite else TramaPalette.TextPrimary,
+            color = if (focused) TramaPalette.TextPrimary else Color(0xFFD0D5DF),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
-        val subtitle = listOf(drama.category, drama.releaseLabel, drama.heat)
-            .firstOrNull { it.isNotBlank() }
-            .orEmpty()
+        val subtitle = subtitleOverride
+            ?: listOf(drama.category, drama.releaseLabel, drama.heat)
+                .firstOrNull { it.isNotBlank() }
+                .orEmpty()
         if (subtitle.isNotBlank()) {
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                 color = TramaPalette.TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
